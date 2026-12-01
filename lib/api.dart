@@ -112,17 +112,17 @@ class HermesApi {
           )
           .timeout(_timeout);
     } on TimeoutException {
-      throw AuthError('Connection to the server timed out. Make sure Tailscale is running on this phone.');
+      throw AuthError('连接服务器超时，请确认手机上的 Tailscale 正在运行。');
     } on SocketException {
-      throw AuthError('Could not reach the server. Check the address and that Tailscale is running.');
+      throw AuthError('无法连接服务器。请检查地址和 Tailscale 是否运行。');
     }
-    if (r.statusCode == 401) throw AuthError('Wrong username or password.');
-    if (r.statusCode == 429) throw AuthError('Too many attempts. Wait a minute and try again.');
-    if (r.statusCode != 200) throw AuthError('Could not sign in (code ${r.statusCode}).');
+    if (r.statusCode == 401) throw AuthError('用户名或密码错误。');
+    if (r.statusCode == 429) throw AuthError('尝试次数过多，请稍等一分钟再试。');
+    if (r.statusCode != 200) throw AuthError('登录失败（代码 ${r.statusCode}）。');
     final raw = r.headers['set-cookie'] ?? '';
     final re = RegExp(r'(hermes_session_\w+)=("[^"]*"|[^;,\s]*)');
     cookie = re.allMatches(raw).map((m) => '${m[1]}=${m[2]}').join('; ');
-    if (cookie.isEmpty) throw AuthError('The server did not return a login session.');
+    if (cookie.isEmpty) throw AuthError('服务器没有返回登录会话。');
     await _store.write(key: 'cookie', value: cookie);
   }
 
@@ -145,9 +145,9 @@ class HermesApi {
       await login();
       r = await get();
     }
-    if (r.statusCode == 404) throw 'File not found on the server';
-    if (r.statusCode == 413) throw 'File is larger than allowed';
-    if (r.statusCode != 200) throw 'Download failed (code ${r.statusCode})';
+    if (r.statusCode == 404) throw '服务器上找不到文件';
+    if (r.statusCode == 413) throw '文件超过大小限制';
+    if (r.statusCode != 200) throw '下载失败（代码 ${r.statusCode}）';
     return r.bodyBytes;
   }
 
@@ -167,15 +167,92 @@ class HermesApi {
       await login();
       r = await get();
     }
-    if (r.statusCode != 200) throw 'Could not load the conversation (code ${r.statusCode})';
+    if (r.statusCode != 200) throw '无法加载对话（代码 ${r.statusCode}）';
     final body = jsonDecode(utf8.decode(r.bodyBytes));
     return [for (final m in (body['messages'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
   }
 
   Future<String> ticket() async {
     final r = await _postAuthed('/api/auth/ws-ticket', {});
-    if (r.statusCode != 200) throw AuthError('Could not get a connection ticket (${r.statusCode}).');
+    if (r.statusCode != 200) throw AuthError('无法获取连接凭证（${r.statusCode}）。');
     return jsonDecode(r.body)['ticket'] as String;
+  }
+
+  Future<http.Response> _patchAuthed(String path, Object body) async {
+    var r = await http.patch(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body)).timeout(_timeout);
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      await login();
+      r = await http.patch(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body)).timeout(_timeout);
+    }
+    return r;
+  }
+
+  /// The stored fence a session mutation must present (`mutation-snapshot`,
+  /// what the desktop sidebar reads before PATCH/DELETE).
+  Future<Map<String, dynamic>> mutationSnapshot(String id) async {
+    Future<http.Response> get() => http
+        .get(Uri.parse('$baseUrl/api/sessions/${Uri.encodeComponent(id)}/mutation-snapshot'), headers: _headers)
+        .timeout(_timeout);
+    var r = await get();
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      await login();
+      r = await get();
+    }
+    if (r.statusCode != 200) throw '无法读取会话状态（代码 ${r.statusCode}）';
+    return Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+  }
+
+  /// Rename / archive / pin a stored session: the desktop sidebar's PATCH,
+  /// one authoritative revision + receipt for all the sidebar flags.
+  Future<void> mutateSessionRest(String id,
+      {required String requestId, required int expectedRevision, int? expectedGeneration,
+      String? title, bool? archived, bool? pinned, bool? hidden, bool? unread}) async {
+    final body = <String, dynamic>{
+      'request_id': requestId,
+      'expected_revision': expectedRevision,
+      if (expectedGeneration != null) 'expected_generation': expectedGeneration,
+      if (title != null) 'title': title,
+      if (archived != null) 'archived': archived,
+      if (pinned != null) 'pinned': pinned,
+      if (hidden != null) 'hidden': hidden,
+      if (unread != null) 'unread': unread,
+    };
+    final r = await _patchAuthed('/api/sessions/${Uri.encodeComponent(id)}', body);
+    if (r.statusCode != 200) {
+      throw '会话操作被拒绝（${r.statusCode} ${_mutationDetail(r)}）';
+    }
+  }
+
+  /// Delete a stored session: the desktop's DELETE with the mutation fence as
+  /// query parameters. Already-absent rows answer 200 idempotently.
+  Future<void> deleteSessionRest(String id,
+      {required String requestId, required int expectedRevision, int? expectedGeneration}) async {
+    Future<http.Response> del() => http
+        .delete(
+            Uri.parse('$baseUrl/api/sessions/${Uri.encodeComponent(id)}').replace(queryParameters: {
+              'request_id': requestId,
+              'expected_revision': '$expectedRevision',
+              if (expectedGeneration != null) 'expected_generation': '$expectedGeneration',
+            }),
+            headers: _headers)
+        .timeout(_timeout);
+    var r = await del();
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      await login();
+      r = await del();
+    }
+    if (r.statusCode != 200) {
+      throw '删除被拒绝（${r.statusCode} ${_mutationDetail(r)}）';
+    }
+  }
+
+  String _mutationDetail(http.Response r) {
+    try {
+      final body = jsonDecode(utf8.decode(r.bodyBytes));
+      return body is Map ? '${body['detail']}' : '';
+    } catch (_) {
+      return '';
+    }
   }
 
   Future<String> transcribe(List<int> bytes, String mime) async {
@@ -184,7 +261,7 @@ class HermesApi {
       'data_url': dataUrl,
       'mime_type': mime,
     }).timeout(const Duration(seconds: 90));
-    if (r.statusCode != 200) throw Exception('Voice transcription failed (${r.statusCode})');
+    if (r.statusCode != 200) throw Exception('语音转写失败（${r.statusCode}）');
     return (jsonDecode(utf8.decode(r.bodyBytes))['transcript'] as String? ?? '').trim();
   }
 }
@@ -345,7 +422,7 @@ class Gateway extends ChangeNotifier {
     if (ws != null) _retireSocket(ws);
     _finishConnect();
     _rejectPending();
-    lastError = 'Could not connect to the server. Check the network and that Tailscale is running.';
+    lastError = '无法连接服务器，请检查网络和 Tailscale 是否运行。';
     if (state != LinkState.offline) {
       state = LinkState.offline;
       notifyListeners();
@@ -396,27 +473,27 @@ class Gateway extends ChangeNotifier {
   Future<dynamic> call(String method, [Map<String, dynamic> params = const {}, Duration? timeout]) {
     final ws = _ws;
     if (_closed || state != LinkState.connected || ws == null) {
-      return Future.error(RpcError(-1, 'Not connected to the server'));
+      return Future.error(RpcError(-1, '未连接到服务器'));
     }
     final id = 'm${++_n}';
     final String frame;
     try {
       frame = jsonEncode({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params});
     } catch (_) {
-      return Future.error(RpcError(-3, 'Could not encode the request'));
+      return Future.error(RpcError(-3, '无法编码请求'));
     }
     try {
       ws.add(frame);
     } catch (_) {
       if (identical(ws, _ws)) _onDone(_generation);
-      return Future.error(RpcError(-1, 'Connection lost'));
+      return Future.error(RpcError(-1, '连接已断开'));
     }
     final c = Completer<dynamic>();
     _pending[id] = c;
     _pendingTimers[id] = Timer(timeout ?? const Duration(seconds: 90), () {
       _pendingTimers.remove(id);
       _pending.remove(id);
-      c.completeError(RpcError(-2, 'Request timed out: $method'));
+      c.completeError(RpcError(-2, '请求超时：$method'));
     });
     return c.future;
   }
@@ -427,7 +504,7 @@ class Gateway extends ChangeNotifier {
     }
     _pendingTimers.clear();
     for (final c in _pending.values) {
-      if (!c.isCompleted) c.completeError(RpcError(-1, 'Connection lost'));
+      if (!c.isCompleted) c.completeError(RpcError(-1, '连接已断开'));
     }
     _pending.clear();
   }

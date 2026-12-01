@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The updater downloads APKs into cache/apks/ before handing them to the
+     system installer; the FileProvider grants the installer read access. -->
+<paths>
+    <cache-path name="apks" path="apks/"/>
+</paths>

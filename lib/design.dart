@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tabler_icons_next/tabler_icons_next.dart' as tb;
+import 'package:url_launcher/url_launcher.dart';
 
 import 'background.dart';
 import 'glass.dart';
@@ -104,12 +107,270 @@ class H {
 
 /// Whether a value (command, path, tool name, Arabic copy) should lay out LTR.
 /// Shared with the chat surface so mixed-direction rows behave the same.
+/// CJK (Chinese/Japanese/Korean) and Latin are LTR; only RTL scripts
+/// (Arabic, Hebrew, ...) force RTL. Previously any non-Latin script
+/// (including Chinese) fell through to RTL, making Chinese input render
+/// right-to-left — fixed.
 TextDirection dDirOf(String s) {
   for (final r in s.runes) {
-    if (r >= 0x0600 && r <= 0x06FF) return TextDirection.rtl;
+    // RTL scripts: Arabic, Hebrew, Syriac, Thaana, N'Ko, ...
+    if ((r >= 0x0590 && r <= 0x08FF) || (r >= 0xFB1D && r <= 0xFDFF) || (r >= 0xFE70 && r <= 0xFEFF)) {
+      return TextDirection.rtl;
+    }
     if ((r >= 0x41 && r <= 0x5A) || (r >= 0x61 && r <= 0x7A)) return TextDirection.ltr;
   }
-  return TextDirection.rtl;
+  return TextDirection.ltr;
+}
+
+/// Open an http(s) URL in the system browser.
+Future<void> openExternalUrl(String url) async {
+  var u = url.trim();
+  if (!u.contains('://')) u = 'https://$u';
+  final uri = Uri.tryParse(u);
+  if (uri == null) return;
+  try {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    // No browser / blocked: leave it to the caller.
+  }
+}
+
+final _urlRe = RegExp(r'https?://[^\s<>()\[\]{}"]+');
+
+/// Punctuation that ends a sentence in Chinese/English text but is never
+/// part of a URL. A bare URL pasted into a message usually trails one
+/// (e.g. "详见 https://example.com。"), and opening it verbatim fails.
+const _linkTrailing = '.,;:!?。，、；：！？）】」』》)]}>';
+
+/// Full-width punctuation that cuts a URL short mid-match: the matcher is
+/// greedy up to whitespace, so in Chinese text it swallows the sentence
+/// after the URL ("https://example.com/setup。再见"). The first such mark
+/// ends the URL; the rest stays plain text. Raw CJK letters are NOT cut,
+/// so a URL with a CJK path segment still opens whole.
+const _linkCut = '。，、；：！？「」『』（）【】《》〈〉…—·';
+
+/// End of a URL match: cut at the first full-width punctuation mark, then
+/// strip trailing ASCII punctuation (a trailing "." is a sentence end).
+int _linkEnd(String text, RegExpMatch m) {
+  var end = m.end;
+  for (var j = m.start; j < m.end; j++) {
+    if (_linkCut.contains(text[j])) {
+      end = j;
+      break;
+    }
+  }
+  while (end > m.start && _linkTrailing.contains(text[end - 1])) {
+    end--;
+  }
+  return end;
+}
+
+/// Inline spans for plain chat text with tappable bare URLs. Built for
+/// [SelectableText.rich], whose span recognizers keep working: a quick tap
+/// on a link opens it, a long-press selects text instead.
+List<InlineSpan> linkSpans(String text, TextStyle style) {
+  final spans = <InlineSpan>[];
+  var i = 0;
+  for (final m in _urlRe.allMatches(text)) {
+    final end = _linkEnd(text, m);
+    if (m.start > i) spans.add(TextSpan(text: text.substring(i, m.start)));
+    if (end > m.start) {
+      final url = text.substring(m.start, end);
+      spans.add(TextSpan(
+        text: url,
+        style: style.copyWith(color: D.accent, decoration: TextDecoration.underline, decorationColor: D.accent),
+        recognizer: TapGestureRecognizer()..onTap = () => openExternalUrl(url),
+      ));
+    }
+    i = end;
+  }
+  if (i < text.length) spans.add(TextSpan(text: text.substring(i)));
+  return spans;
+}
+
+/// Video file extensions the app can play inline.
+const _videoExtensions = {'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'};
+
+/// Whether a URL points at a video file (by its path extension, ignoring any
+/// query string). Markdown images that point at one (`![alt](...mp4)`) are
+/// rendered as a broken image by the markdown widget — the caller plays them
+/// with a video card instead.
+bool isVideoUrl(String url) {
+  final path = url.split('?').first.split('#').first;
+  final dot = path.lastIndexOf('.');
+  if (dot < 0) return false;
+  return _videoExtensions.contains(path.substring(dot + 1).toLowerCase());
+}
+
+/// File name (without extension) for saving a markdown image to the gallery.
+/// `gal` detects the extension from the bytes, so the name must not carry one.
+String galImageName(String source) {
+  if (source.startsWith('data:')) return 'hermes-image';
+  final path = source.split('?').first.split('#').first;
+  var name = path.split('/').last;
+  final dot = name.lastIndexOf('.');
+  if (dot > 0) name = name.substring(0, dot);
+  if (name.isEmpty) return 'hermes-image';
+  return name;
+}
+
+/// Whether a markdown image source is a path on the server's disk
+/// (`/home/ubuntu/...` or `file:///...`), not a URL the phone can fetch. The
+/// agent sometimes embeds such a path directly; the phone has no such file,
+/// so the caller fetches it through the gateway's file download instead.
+bool isServerPath(String url) => url.startsWith('/') || url.startsWith('file://');
+
+/// The server-side path for an [isServerPath] source.
+String serverPathOf(String url) =>
+    url.startsWith('file://') ? url.substring('file://'.length) : url;
+
+/// Wrap bare http(s) URLs in prose into markdown links before rendering.
+///
+/// GptMarkdown autolinks bare URLs itself, but its valid-domain check rejects
+/// hosts with a port — `http://192.168.0.181:8090/...` fails because the
+/// `:8090` lands in the last domain segment — so LAN URLs render as plain,
+/// untappable text. Rewriting them to `[url](url)` makes them tappable.
+/// Code spans and fenced blocks are left alone, and URLs that are already a
+/// link/image destination or an angle autolink are not wrapped twice.
+String linkifyBareUrls(String text) {
+  final codeRe = RegExp(r'```[\s\S]*?```|`[^`\n]+`');
+  final out = StringBuffer();
+  var i = 0;
+  for (final m in codeRe.allMatches(text)) {
+    out.write(_linkifyProse(text.substring(i, m.start)));
+    out.write(m[0]);
+    i = m.end;
+  }
+  out.write(_linkifyProse(text.substring(i)));
+  return out.toString();
+}
+
+String _linkifyProse(String text) {
+  final out = StringBuffer();
+  var i = 0;
+  for (final m in _urlRe.allMatches(text)) {
+    final end = _linkEnd(text, m);
+    if (end <= m.start) continue;
+    final before = text.substring(0, m.start);
+    if (before.endsWith('](') || before.endsWith('<')) continue;
+    out.write(text.substring(i, m.start));
+    final url = text.substring(m.start, end);
+    out.write('[$url]($url)');
+    i = end;
+  }
+  out.write(text.substring(i));
+  return out.toString();
+}
+
+/// Split `MEDIA:<path>` attachments out of an assistant reply.
+///
+/// `MEDIA:` arrives bare on its own line (the desktop form) or wrapped in
+/// a markdown image `![alt](MEDIA:<path>)` (how agents often write it).
+/// A bare `(\S[^\n]*)` capture swallows the markdown's closing `)`, so the
+/// download 404s on `...png)` and the card shows the `)`. Parse the
+/// markdown form first (it owns its `)`), then the bare form — dropping a
+/// stray trailing `)` there too — and strip both from the body, so no
+/// broken image placeholder is left behind.
+(String, List<String>) splitMedia(String text) {
+  final media = <String>[];
+  var body = text.replaceAllMapped(
+    RegExp(r'!\[[^\]\n]*\]\(MEDIA:\s*([^)\s]+)\)'),
+    (m) {
+      media.add(m[1]!);
+      return '';
+    },
+  );
+  media.addAll(RegExp(r'MEDIA:\s*(\S[^\n]*)')
+      .allMatches(body)
+      .map((m) => m[1]!.trim().replaceAll(RegExp(r'\)+$'), '')));
+  body = body.replaceAll(RegExp(r'^[ \t]*MEDIA:[^\n]*\n?', multiLine: true), '').trim();
+  return (body, media);
+}
+
+/// Selectable text with tappable web links. Long-press selects text (native
+/// selection handles + copy menu); tapping a link opens the system browser.
+class DLinkText extends StatefulWidget {
+  const DLinkText(this.text, {super.key, required this.style, this.textDirection, this.maxLines});
+  final String text;
+  final TextStyle style;
+  final TextDirection? textDirection;
+  final int? maxLines;
+
+  @override
+  State<DLinkText> createState() => _DLinkTextState();
+}
+
+class _DLinkTextState extends State<DLinkText> {
+  final GlobalKey _textKey = GlobalKey();
+  Offset? _downPos;
+  DateTime? _downTime;
+
+  void _handlePointerDown(PointerDownEvent e) {
+    _downPos = e.position;
+    _downTime = DateTime.now();
+  }
+
+  void _handlePointerUp(PointerUpEvent e) {
+    // A long-press is a selection gesture, not a tap: only a quick,
+    // near-stationary pointer-up counts as tapping a link, otherwise
+    // long-pressing a link would both select text and open the browser.
+    final downPos = _downPos;
+    final downTime = _downTime;
+    _downPos = null;
+    _downTime = null;
+    if (downPos == null || downTime == null) return;
+    if (DateTime.now().difference(downTime) > const Duration(milliseconds: 450)) return;
+    if ((e.position - downPos).distance > 12) return;
+    final ro = _textKey.currentContext?.findRenderObject();
+    if (ro is! RenderParagraph) return;
+    final local = ro.globalToLocal(e.position);
+    if (!(Offset.zero & ro.size).contains(local)) return;
+    final idx = ro.getPositionForOffset(local).offset;
+    if (idx < 0) return;
+    for (final m in _urlRe.allMatches(widget.text)) {
+      final end = _linkEnd(widget.text, m);
+      if (idx >= m.start && idx < end) {
+        openExternalUrl(widget.text.substring(m.start, end));
+        return;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spans = <InlineSpan>[];
+    var i = 0;
+    for (final m in _urlRe.allMatches(widget.text)) {
+      final end = _linkEnd(widget.text, m);
+      if (m.start > i) spans.add(TextSpan(text: widget.text.substring(i, m.start)));
+      if (end > m.start) {
+        spans.add(TextSpan(
+          text: widget.text.substring(m.start, end),
+          style: widget.style.copyWith(color: D.accent, decoration: TextDecoration.underline, decorationColor: D.accent),
+        ));
+      }
+      i = end;
+    }
+    if (i < widget.text.length) spans.add(TextSpan(text: widget.text.substring(i)));
+    // SelectionArea keeps long-press select/copy; the raw Listener receives
+    // pointer events regardless of the selection gesture arena, so links stay
+    // tappable, and the tap/long-press check above keeps a long-press on a
+    // link from opening it.
+    return SelectionArea(
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: _handlePointerDown,
+        onPointerUp: _handlePointerUp,
+        child: Text.rich(
+          TextSpan(style: widget.style, children: spans),
+          key: _textKey,
+          textDirection: widget.textDirection,
+          maxLines: widget.maxLines,
+          overflow: widget.maxLines == null ? TextOverflow.clip : TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
 }
 
 typedef IconCtor = Widget Function({Color? color, double? width, double? height});
@@ -617,12 +878,12 @@ class DDialog extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(child: Semantics(namesRoute: true, header: true,
                 child: Text(title, textDirection: dDirOf(title), style: txt(17, weight: FontWeight.w700, height: 1.35)))),
-              DIconBtn(icon: tb.X.new, size: 36, tooltip: 'Close',
+              DIconBtn(icon: tb.X.new, size: 36, tooltip: '关闭',
                 onPressed: () => Navigator.of(context).maybePop()),
             ]),
             const SizedBox(height: 14),
             Flexible(child: SingleChildScrollView(
-              child: SelectableText(body, style: txt(13.5, color: D.muted, height: 1.65)))),
+              child: DLinkText(body, style: txt(13.5, color: D.muted, height: 1.65), textDirection: dDirOf(body)))),
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 20),
               // Stacked, full width, decision first: long Arabic labels never
@@ -642,8 +903,8 @@ class DDialog extends StatelessWidget {
 /// Non-blocking feedback, used by copy, uploads, configuration and errors.
 class DFeedback {
   static void show(BuildContext context, String message, {DNoticeKind? kind}) {
-    final tone = kind ?? (RegExp(r"^(Could not|Failed|Can't|Cannot)").hasMatch(message)
-        ? DNoticeKind.error : RegExp(r'^(Copied|Steered|Session pulled|Biometric lock (enabled|disabled))').hasMatch(message) ? DNoticeKind.success : DNoticeKind.info);
+    final tone = kind ?? (RegExp(r'^(无法|失败|不能)').hasMatch(message)
+        ? DNoticeKind.error : RegExp(r'^(已复制|已指引|会话已拉取|生物识别锁)').hasMatch(message) ? DNoticeKind.success : DNoticeKind.info);
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
     messenger.hideCurrentSnackBar();
@@ -871,7 +1132,7 @@ class DCodeBlock extends StatelessWidget {
             child: Row(children: [
               Expanded(child: Text(lang, textDirection: dDirOf(lang), style: txt(11.5, color: D.faint, weight: FontWeight.w600, height: 1.2))),
               Tooltip(
-                message: 'Copy',
+                message: '复制',
                 child: DPress(
                   onTap: onCopy,
                   haptic: Hx.select,
@@ -883,7 +1144,7 @@ class DCodeBlock extends StatelessWidget {
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         ic(tb.Copy.new, size: 14, color: D.muted),
                         const SizedBox(width: 5),
-                        Text('Copy', textDirection: TextDirection.ltr, style: txt(11.5, color: D.muted, weight: FontWeight.w500, height: 1.2)),
+                        Text('复制', textDirection: TextDirection.ltr, style: txt(11.5, color: D.muted, weight: FontWeight.w500, height: 1.2)),
                       ]),
                     ),
                   ),
@@ -1115,11 +1376,11 @@ class _DElapsedState extends State<DElapsed> {
   }
 }
 
-/// Compact duration, always Latin digits: 8s, 1m 04s.
+/// Compact duration, always Latin digits: 8秒、1分04秒。
 String dSeconds(num s) {
   final n = s.round();
-  if (n < 60) return '${n}s';
-  return '${n ~/ 60}m ${(n % 60).toString().padLeft(2, '0')}s';
+  if (n < 60) return '${n}秒';
+  return '${n ~/ 60}分${(n % 60).toString().padLeft(2, '0')}秒';
 }
 
 /// Quiet row of icon actions under an assistant reply (copy, and more later).
@@ -1171,7 +1432,7 @@ class DModelChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = model.isEmpty ? 'Model' : dModelShort(model);
+    final name = model.isEmpty ? '模型' : dModelShort(model);
     return dGlassTap(
       onTap: onTap,
       haptic: Hx.select,
@@ -1323,7 +1584,7 @@ class _BackgroundStripState extends State<BackgroundStrip> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Background activity (${items.length})', textDirection: dDirOf('Background activity (${items.length})'),
+                  '后台活动 (${items.length})', textDirection: dDirOf('后台活动 (${items.length})'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: txt(12.5, weight: FontWeight.w600),
@@ -1332,12 +1593,12 @@ class _BackgroundStripState extends State<BackgroundStrip> {
               if (live > 0)
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: Text('$live running', textDirection: dDirOf('$live running'), style: txt(11.5, color: D.accent)),
+                  child: Text('$live 运行中', textDirection: dDirOf('$live 运行中'), style: txt(11.5, color: D.accent)),
                 )
               else if (items.any((i) => i.state == BackgroundState.failed))
                 Padding(
                   padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: Text('Failures', textDirection: TextDirection.ltr, style: txt(11.5, color: D.danger)),
+                  child: Text('失败', textDirection: TextDirection.ltr, style: txt(11.5, color: D.danger)),
                 ),
               const SizedBox(width: 4),
                 AnimatedRotation(
@@ -1389,9 +1650,9 @@ class _BackgroundRow extends StatelessWidget {
   final VoidCallback onDismiss;
 
   String get _status => switch (item.state) {
-        BackgroundState.running => item.kind == 'subagent' ? 'Working now' : 'Running',
-        BackgroundState.done => 'Done',
-        BackgroundState.failed => item.exitCode == null ? 'Failed' : 'Failed (code ${item.exitCode})',
+        BackgroundState.running => item.kind == 'subagent' ? '正在工作' : '运行中',
+        BackgroundState.done => '完成',
+        BackgroundState.failed => item.exitCode == null ? '失败' : '失败 (代码 ${item.exitCode})',
       };
 
   Color get _tone => switch (item.state) {
@@ -1417,7 +1678,7 @@ class _BackgroundRow extends StatelessWidget {
         _status,
         if (item.subtitle.isNotEmpty && item.running) item.subtitle,
         if (item.model != null && item.model!.isNotEmpty) item.model!,
-        if (item.toolCount != null && item.toolCount! > 0) 'Tools: ${item.toolCount}',
+        if (item.toolCount != null && item.toolCount! > 0) '工具：${item.toolCount}',
       ].join(' · ');
 
   @override
@@ -1471,7 +1732,7 @@ class _BackgroundRow extends StatelessWidget {
                   DIconBtn(
                     icon: tb.PlayerStop.new,
                     size: 36,
-                    tooltip: 'Stop',
+                    tooltip: '停止',
                     tint: D.danger,
                     onPressed: onStop,
                   )
@@ -1479,7 +1740,7 @@ class _BackgroundRow extends StatelessWidget {
                   DIconBtn(
                     icon: tb.X.new,
                     size: 36,
-                    tooltip: 'Dismiss',
+                    tooltip: '关闭',
                     onPressed: onDismiss,
                   ),
                 ]),

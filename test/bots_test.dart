@@ -92,10 +92,10 @@ void main() {
       expect(botPreviewText("Message from agent 'finance': ok"), 'ok');
       expect(botPreviewText('  two\n lines  '), 'two lines');
       final now = DateTime.fromMillisecondsSinceEpoch(1000000 * 1000);
-      expect(botAge(1000000 - 20, now: now), 'now');
-      expect(botAge(1000000 - 600, now: now), '10m');
-      expect(botAge(1000000 - 7200, now: now), '2h');
-      expect(botAge(1000000 - 3 * 86400, now: now), '3d');
+      expect(botAge(1000000 - 20, now: now), '刚刚');
+      expect(botAge(1000000 - 600, now: now), '10分钟前');
+      expect(botAge(1000000 - 7200, now: now), '2小时前');
+      expect(botAge(1000000 - 3 * 86400, now: now), '3天前');
       expect(botAge(0, now: now), '');
     });
   });
@@ -234,20 +234,25 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 50));
 
+    // Sessions is the default tab; switch to Bots to see the roster.
+    expect(find.byType(BotAvatar), findsNothing);
+    await tester.tap(find.text('机器人'));
+    await tester.pump(const Duration(milliseconds: 50));
+
     expect(find.byType(BotAvatar), findsNWidgets(2));
     expect(find.text('AASEC'), findsOneWidget);
     expect(find.text('التسويق والبراند'), findsOneWidget);
     expect(find.text('Wrote the brief'), findsOneWidget);
     expect(find.text('مهمة جديدة'), findsOneWidget);
-    expect(find.text('10m'), findsOneWidget);
-    expect(find.text('2h'), findsOneWidget);
-    expect(find.text('Bots'), findsOneWidget);
-    expect(find.text('Sessions'), findsOneWidget);
+    expect(find.text('10分钟前'), findsOneWidget);
+    expect(find.text('2小时前'), findsOneWidget);
+    expect(find.text('机器人'), findsOneWidget);
+    expect(find.text('会话'), findsOneWidget);
 
-    await tester.tap(find.text('Sessions'));
+    await tester.tap(find.text('会话'));
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byType(BotAvatar), findsNothing);
-    await tester.tap(find.text('Bots'));
+    await tester.tap(find.text('机器人'));
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byType(BotAvatar), findsNWidgets(2));
   });
@@ -293,7 +298,7 @@ void main() {
       expect(store.botWorking(store.bots.single), isFalse);
     });
 
-    testWidgets('row shows Working… in accent for a running bot and Idle for the rest', (tester) async {
+    testWidgets('row shows 工作中… in accent for a running bot and 空闲 for the rest', (tester) async {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: Column(children: [
@@ -303,11 +308,11 @@ void main() {
         ),
       ));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Working…'), findsOneWidget);
-      expect(find.text('Idle'), findsOneWidget);
-      final working = tester.widget<Text>(find.text('Working…'));
+      expect(find.text('工作中…'), findsOneWidget);
+      expect(find.text('空闲'), findsOneWidget);
+      final working = tester.widget<Text>(find.text('工作中…'));
       expect(working.style!.color, D.accent);
-      expect(tester.widget<Text>(find.text('Idle')).style!.color, D.faint);
+      expect(tester.widget<Text>(find.text('空闲')).style!.color, D.faint);
     });
 
     testWidgets('bot chat header shows the status of the open bot', (tester) async {
@@ -328,10 +333,10 @@ void main() {
 
       await show();
       expect(find.byKey(const ValueKey('bot-header-status')), findsOneWidget);
-      expect(find.text('Idle'), findsOneWidget);
+      expect(find.text('空闲'), findsOneWidget);
       store.active = [ActiveSession('rt1', 'tip', 'Bot Chat', 'streaming', 'm', 1)];
       await show();
-      expect(find.text('Working…'), findsOneWidget);
+      expect(find.text('工作中…'), findsOneWidget);
     });
   });
 }

@@ -32,8 +32,8 @@ void main() {
     });
 
     test('durations stay compact with Latin digits', () {
-      expect(dSeconds(8), '8s');
-      expect(dSeconds(64), '1m 04s');
+      expect(dSeconds(8), '8秒');
+      expect(dSeconds(64), '1分04秒');
     });
   });
 
@@ -56,7 +56,7 @@ void main() {
     expect(store.draftRequest, isNull, reason: 'the draft is consumed once');
   });
 
-  testWidgets('composer chip shows model and English Thinking level and opens the sheet', (tester) async {
+  testWidgets('composer chip shows model and Thinking level and opens the sheet', (tester) async {
     final gw = RecordingGateway();
     final store = HermesStore(gw)
       ..sid = 'session-a'
@@ -67,15 +67,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('deepseek-v4-1-flash').hitTestable(), findsOneWidget);
-    expect(find.text('Max').hitTestable(), findsOneWidget);
+    expect(find.text('最大').hitTestable(), findsOneWidget);
     await tester.tap(find.byType(DModelChip));
     // The model list keeps a spinner while the fake gateway returns nothing.
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(find.byType(ModelSheet), findsOneWidget);
-    // The effort row is at the top of the sheet, labelled in English.
-    expect(find.text('Thinking'), findsOneWidget);
+    // The effort row is at the top of the sheet.
+    expect(find.text('思考中'), findsOneWidget);
   });
 
   testWidgets('on a 363dp phone the chip shows the whole model name and the level', (tester) async {
@@ -94,7 +94,7 @@ void main() {
     expect(tester.takeException(), isNull);
     final name = find.text('deepseek-v4-1-flash');
     expect(name.hitTestable(), findsOneWidget);
-    expect(find.text('Extra high').hitTestable(), findsOneWidget);
+    expect(find.text('极高').hitTestable(), findsOneWidget);
     // Test fonts draw every glyph as a full em square, so truncation is checked
     // on the device; here the chip must get room for a two-line label.
     final chip = tester.getSize(find.byType(DModelChip));
@@ -110,8 +110,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: MessageTile(item: item))));
     await tester.pumpAndSettle();
 
-    expect(find.text('Thought for 12s'), findsOneWidget);
-    await tester.tap(find.text('Thought for 12s'));
+    expect(find.text('思考了 12秒'), findsOneWidget);
+    await tester.tap(find.text('思考了 12秒'));
     await tester.pumpAndSettle();
     expect(find.text('checking the server logs first').hitTestable(), findsOneWidget);
   });
@@ -125,7 +125,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('terminal'), findsOneWidget);
-    expect(find.text('3s'), findsOneWidget);
+    expect(find.text('3秒'), findsOneWidget);
     await tester.tap(find.text('terminal'));
     await tester.pumpAndSettle();
     expect(find.byType(SelectableText), findsOneWidget);
@@ -231,7 +231,7 @@ void main() {
       ),
     ));
     expect(find.text('bash'), findsOneWidget);
-    await tester.tap(find.text('Copy'));
+    await tester.tap(find.text('复制'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(copied, 1);
     expect(tester.takeException(), isNull);

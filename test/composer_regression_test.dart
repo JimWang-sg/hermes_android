@@ -35,7 +35,7 @@ void main() {
         await tester.pumpAndSettle();
         final button = action == 'send'
             ? find.byWidgetPredicate((w) => w is DIconBtn && w.primary)
-            : find.text(action == 'steer' ? 'Steer' : 'Queue');
+            : find.text(action == 'steer' ? '指引' : '排队');
         expect(button.hitTestable(), findsOneWidget);
         await tester.tap(button);
         await tester.pumpAndSettle();
@@ -79,9 +79,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.queued.length, 1);
     expect(find.text('queued.pdf'), findsOneWidget);
-    expect(find.byTooltip('Resend queue').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('重发队列').hitTestable(), findsOneWidget);
     gw.handler = null;
-    await tester.tap(find.byTooltip('Resend queue'));
+    await tester.tap(find.byTooltip('重发队列'));
     await tester.pumpAndSettle();
     expect(store.queued, isEmpty);
     expect(store.items.where((i) => i.kind == 'user').single.files, [
@@ -120,7 +120,7 @@ void main() {
   });
 
   for (final width in [320.0, 360.0, 400.0]) {
-    testWidgets('RTL Extra high controls stay inside composer at $width', (
+    testWidgets('RTL xhigh controls stay inside composer at $width', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 850);
@@ -158,10 +158,10 @@ void main() {
       await tester.enterText(find.byType(TextField), 'توجيه مع مرفقات');
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Steer').hitTestable(), findsOneWidget);
-      expect(find.text('Queue').hitTestable(), findsOneWidget);
-      // The model chip keeps the English Thinking level visible even when narrow.
-      expect(find.text('Extra high').hitTestable(), findsOneWidget);
+      expect(find.text('指引').hitTestable(), findsOneWidget);
+      expect(find.text('排队').hitTestable(), findsOneWidget);
+      // The model chip keeps the Thinking level visible even when narrow.
+      expect(find.text('极高').hitTestable(), findsOneWidget);
       expect(find.text('queued.pdf'), findsOneWidget);
       expect(find.text('draft.png'), findsOneWidget);
       final card = find

@@ -336,21 +336,21 @@ void main() {
     );
     await settle(tester);
 
-    expect(find.textContaining('Background activity'), findsOneWidget);
+    expect(find.textContaining('后台活动'), findsOneWidget);
     expect(find.textContaining('3'), findsWidgets);
     expect(find.text('Audit the payment service'), findsNothing);
 
-    await tester.tap(find.textContaining('Background activity'));
+    await tester.tap(find.textContaining('后台活动'));
     await settle(tester);
 
     expect(find.text('Audit the payment service'), findsOneWidget);
     expect(find.textContaining('pytest -q'), findsOneWidget);
 
-    await tester.tap(find.byWidgetPredicate((w) => w is DIconBtn && w.tooltip == 'Stop').first);
+    await tester.tap(find.byWidgetPredicate((w) => w is DIconBtn && w.tooltip == '停止').first);
     await settle(tester);
     expect(stopped, ['p-run']);
 
-    await tester.tap(find.byWidgetPredicate((w) => w is DIconBtn && w.tooltip == 'Dismiss').first);
+    await tester.tap(find.byWidgetPredicate((w) => w is DIconBtn && w.tooltip == '关闭').first);
     await settle(tester);
     expect(dismissed, ['p-bad']);
     expect(tester.takeException(), isNull);
@@ -379,14 +379,14 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.textContaining('Background activity'));
+    await tester.tap(find.textContaining('后台活动'));
     await settle(tester);
     expect(find.textContaining('connection refused'), findsNothing);
 
     await tester.tap(find.textContaining('deploy.sh'));
     await settle(tester);
     expect(find.textContaining('connection refused'), findsOneWidget);
-    expect(find.textContaining('code 2'), findsOneWidget);
+    expect(find.textContaining('代码 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

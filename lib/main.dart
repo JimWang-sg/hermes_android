@@ -1,19 +1,24 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:gal/gal.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:tabler_icons_next/tabler_icons_next.dart' as tb;
+import 'package:video_player/video_player.dart';
 
 import 'api.dart';
+import 'version.dart';
 import 'bots.dart';
 import 'connections.dart';
 import 'design.dart';
@@ -48,7 +53,7 @@ Future<bool> canUseBiometric() async {
 Future<bool> biometricCheck() async {
   try {
     return await _auth.authenticate(
-      localizedReason: 'Confirm your identity to open Hermes',
+      localizedReason: '确认身份以打开 Hermes',
       persistAcrossBackgrounding: true,
     );
   } catch (_) {
@@ -128,16 +133,17 @@ class HermesApp extends StatelessWidget {
             TargetPlatform.android: DPageTransitions(),
           }),
         ),
-        locale: const Locale('en'),
-        supportedLocales: const [Locale('en')],
-        // Layout stays right-to-left (drawer from the right, buttons mirrored);
-        // English strings carry their own LTR text direction.
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+        // Layout is LTR now (Chinese/Latin UI). The upstream app forced RTL
+        // for its Arabic audience; for Chinese this mirrored the composer and
+        // made Chinese text render right-to-left.
         localizationsDelegates: const [
           GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: ShadAppBuilder(child: child!)),
+        builder: (context, child) => Directionality(textDirection: TextDirection.ltr, child: ShadAppBuilder(child: child!)),
         home: const Boot(),
       ),
     );
@@ -182,11 +188,11 @@ class _BootState extends State<Boot> {
     setState(() => api = a);
     if (!await canUseBiometric() || !mounted) return;
     final yes = await showDDialog<bool>(context, (c) => DDialog(
-      title: 'Biometric sign-in',
-      body: 'Your login was saved on this device. Ask for biometrics when opening the app?',
+      title: '生物识别登录',
+      body: '登录信息已保存在此设备。打开应用时是否需要生物识别？',
       actions: [
-        DBtn(label: 'Later', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
-        DBtn(label: 'Enable', onPressed: () => Navigator.of(c).pop(true)),
+        DBtn(label: '稍后', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+        DBtn(label: '启用', onPressed: () => Navigator.of(c).pop(true)),
       ],
     ));
     if (yes == true && await biometricCheck()) await HermesApi.setBiometric(true);
@@ -223,9 +229,9 @@ class _BootState extends State<Boot> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             ic(tb.Fingerprint.new, size: 56, color: kFg),
             const SizedBox(height: 16),
-            const Text('Hermes is locked', textDirection: TextDirection.ltr, style: TextStyle(color: kFg, fontSize: 18, fontWeight: FontWeight.w600)),
+            const Text('Hermes 已锁定', textDirection: TextDirection.ltr, style: TextStyle(color: kFg, fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 20),
-            DBtn(label: 'Unlock with biometrics', icon: tb.Fingerprint.new, onPressed: _unlock),
+            DBtn(label: '使用生物识别解锁', icon: tb.Fingerprint.new, onPressed: _unlock),
           ]),
         )),
       );
@@ -411,7 +417,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 16),
               Text('Hermes', textDirection: TextDirection.ltr, style: txt(24, weight: FontWeight.w700)),
               const SizedBox(height: 4),
-              Text('Your personal assistant on your devices', textDirection: TextDirection.ltr, style: txt(13, color: D.muted)),
+              Text('运行在你设备上的个人助理', textDirection: TextDirection.ltr, style: txt(13, color: D.muted)),
               const SizedBox(height: 22),
               DGlass(
                 pad: const EdgeInsets.all(18),
@@ -419,11 +425,11 @@ class _LoginPageState extends State<LoginPage> {
                                 tint: G.panelTint,
           panel: true,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  _field('Server address', url, tb.World.new),
+                  _field('服务器地址', url, tb.World.new),
                   const SizedBox(height: 14),
-                  _field('Username', user, tb.User.new),
+                  _field('用户名', user, tb.User.new),
                   const SizedBox(height: 14),
-                  _field('Password', pass, tb.Lock.new, obscure: true, onSubmitted: (_) => submit()),
+                  _field('密码', pass, tb.Lock.new, obscure: true, onSubmitted: (_) => submit()),
                   if (error != null) ...[
                     const SizedBox(height: 14),
                     Container(
@@ -442,7 +448,7 @@ class _LoginPageState extends State<LoginPage> {
                   ],
                   const SizedBox(height: 20),
                   DBtn(
-                    label: busy ? 'Connecting...' : 'Sign in',
+                    label: busy ? '连接中...' : '登录',
                     icon: tb.Login.new,
                     onPressed: busy ? null : submit,
                   ),
@@ -469,7 +475,7 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 14),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 DBtn(
-                  label: 'Add gateway',
+                  label: '添加网关',
                   kind: DBtnKind.ghost,
                   dense: true,
                   icon: tb.Plus.new,
@@ -525,7 +531,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ok = await backgroundConnection.start();
     if (!mounted) return;
     if (!ok) {
-      _snack('Could not start the background service. Open the app and try again.');
+      _snack('无法启动后台服务。请打开应用后重试。');
     } else {
       _backgroundStatus();
     }
@@ -533,9 +539,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _backgroundStatus() {
     final status = switch (gw.state) {
-      LinkState.connected => 'Connected — you get alerts when a reply finishes',
-      LinkState.connecting => 'Restoring the connection to the server',
-      LinkState.offline => 'Disconnected — will retry automatically',
+      LinkState.connected => '已连接——回复完成时会提醒你',
+      LinkState.connecting => '正在恢复与服务器的连接',
+      LinkState.offline => '已断开——将自动重试',
     };
     unawaited(backgroundConnection.update(status));
   }
@@ -551,14 +557,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final status = await backgroundConnection.status();
     if (!mounted) return;
     await showDDialog<void>(context, (c) => DDialog(
-      title: 'Background connection',
-      body: '${status['running'] == true ? 'The connection service is running.' : 'The connection service is stopped.'} '
-          '${status['batteryExempt'] == true ? 'Battery optimization is off for this app.' : 'To keep running when the screen is off, open battery settings, choose Hermes, then "Don\'t optimize" or "Unrestricted". Tailscale may need the same setting.'} '
-          'The service uses extra battery. Force-stopping from Android stops it.',
+      title: '后台连接',
+      body: '${status['running'] == true ? '后台连接服务正在运行。' : '后台连接服务已停止。'} '
+          '${status['batteryExempt'] == true ? '已为此应用关闭电池优化。' : '要在息屏后继续运行，请打开电池设置，选择 Hermes，然后选“不优化”或“无限制”。Tailscale 可能也需要同样设置。'} '
+          '该服务会比较耗电。从 Android 强制停止会终止它。',
       actions: [
-        DBtn(label: 'Battery settings', kind: DBtnKind.outline,
+        DBtn(label: '电池设置', kind: DBtnKind.outline,
             onPressed: () => backgroundConnection.openBatterySettings()),
-        DBtn(label: status['running'] == true ? 'Stop background' : 'Start background',
+        DBtn(label: status['running'] == true ? '停止后台' : '启动后台',
             onPressed: () {
               Navigator.of(c).pop();
               if (status['running'] == true) {
@@ -601,13 +607,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _pullDialogOpen = true;
     try {
       final ok = await showDDialog<bool>(context, (c) => DDialog(
-            title: 'Session is open on another device',
+            title: '会话已在另一台设备打开',
             body: store.pullError ??
-                'This session is open on another device. Pull it to the phone to continue here; '
-                    'if a turn is running, that device will be asked to stop it first.',
+                '该会话正在另一台设备上打开。拉取到手机后可在此继续；'
+                    '如果有任务正在运行,会先请求那台设备停止它。',
             actions: [
-              DBtn(label: 'Pull to phone', onPressed: () => Navigator.of(c).pop(true)),
-              DBtn(label: 'Cancel', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+              DBtn(label: '拉取到手机', onPressed: () => Navigator.of(c).pop(true)),
+              DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
             ],
           ));
       if (ok == true) {
@@ -730,13 +736,13 @@ class LinkBanner extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            connecting ? 'Connecting to the server...' : 'Not connected. ${gw.lastError ?? ''}', textDirection: dDirOf(connecting ? 'Connecting to the server...' : 'Not connected. ${gw.lastError ?? ''}'),
+            connecting ? '正在连接服务器...' : '未连接。 ${gw.lastError ?? ''}', textDirection: dDirOf(connecting ? '正在连接服务器...' : '未连接。 ${gw.lastError ?? ''}'),
             style: const TextStyle(color: kMfg, fontSize: 12),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        if (!connecting) DBtn(label: 'Retry', kind: DBtnKind.ghost, dense: true, onPressed: gw.retryNow),
+        if (!connecting) DBtn(label: '重试', kind: DBtnKind.ghost, dense: true, onPressed: gw.retryNow),
       ]),
       ),
     );
@@ -752,13 +758,13 @@ class TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = store.sid == null ? 'Hermes' : (store.title.isEmpty ? 'New session' : store.title);
+    final title = store.sid == null ? 'Hermes' : (store.title.isEmpty ? '新建会话' : store.title);
     return DGlass(
       margin: const EdgeInsets.fromLTRB(8, 6, 8, 2),
       pad: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       radius: 26,
             child: Row(children: [
-        _BarBtn(icon: tb.Menu2.new, tooltip: 'Sessions', onPressed: onMenu),
+        _BarBtn(icon: tb.Menu2.new, tooltip: '会话', onPressed: onMenu),
         const SizedBox(width: 4),
         Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -775,22 +781,22 @@ class TopBar extends StatelessWidget {
         if (store.sid != null)
           _BarBtn(
             icon: tb.DoorExit.new,
-            tooltip: 'Close session on phone',
+            tooltip: '在手机端关闭会话',
             onPressed: () async {
               final ok = await showDDialog<bool>(context, (c) => DDialog(
-                  title: 'Close session on phone',
+                  title: '在手机端关闭会话',
                   kind: DNoticeKind.warning,
-                  body: 'The phone will stop holding this session so you can open it on the desktop. The conversation is saved and can be opened here again.',
+                  body: '手机将不再持有该会话，你可以在桌面端打开它。对话已保存，可随时在此重新打开。',
                   actions: [
-                    DBtn(label: 'Cancel', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
-                    DBtn(label: 'Close', icon: tb.DoorExit.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
+                    DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+                    DBtn(label: '关闭', icon: tb.DoorExit.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
                   ],
                 ),
               );
               if (ok == true) store.closeSession();
             },
           ),
-        _BarBtn(icon: tb.Edit.new, tooltip: 'New session', onPressed: store.newSession),
+        _BarBtn(icon: tb.Edit.new, tooltip: '新建会话', onPressed: store.newSession),
       ]),
     );
   }
@@ -824,19 +830,19 @@ String _when(double ts) {
   final day = DateTime(d.year, d.month, d.day);
   final hm = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   if (day == today) return hm;
-  if (today.difference(day).inDays == 1) return 'Yesterday';
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return '${months[d.month - 1]} ${d.day}';
+  if (today.difference(day).inDays == 1) return '昨天';
+  const months = ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'];
+  return '${months[d.month - 1]}${d.day}日';
 }
 
 String _sourceLabel(String s) => switch (s) {
-      'desktop' => 'Desktop',
-      'mobile' => 'Phone',
-      'cli' || 'tui' => 'Terminal',
+      'desktop' => '桌面',
+      'mobile' => '手机',
+      'cli' || 'tui' => '终端',
       'telegram' => 'Telegram',
       'whatsapp' => 'WhatsApp',
-      'cron' => 'Scheduled task',
-      'import-claude' => 'Imported from Claude',
+      'cron' => '定时任务',
+      'import-claude' => '从 Claude 导入',
       '' => 'Session',
       _ => s,
     };
@@ -854,7 +860,7 @@ class SessionsDrawer extends StatefulWidget {
 
 class _SessionsDrawerState extends State<SessionsDrawer> {
   String q = '';
-  bool _bots = true; // Bots tab (default) or Sessions tab
+  bool _bots = false; // Sessions tab (default) or Bots tab
   String? _connName;
 
   @override
@@ -866,6 +872,57 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         if (mounted) setState(() => _connName = act?.name);
       } catch (_) {}
     }();
+  }
+
+  /// Long-press housekeeping on a drawer row: rename, archive or delete, all
+  /// served by the gateway's ``session.mutate`` verbs (see HermesStore.mutateSession).
+  Future<void> _sessionActions(SessionRow r) async {
+    H.fire(Hx.light);
+    final label = r.title.isEmpty ? '未命名会话' : r.title;
+    final act = await showDDialog<String>(
+        context,
+        (c) => DDialog(
+              title: label,
+              kind: DNoticeKind.info,
+              body: '选择要对此会话执行的操作。',
+              // Stacked decision-first, so the list reads top-down: the last
+              // entry here is the cancel row at the bottom of the dialog.
+              actions: [
+                DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(null)),
+                DBtn(label: '删除', icon: tb.Trash.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop('delete')),
+                DBtn(label: '归档', icon: tb.Archive.new, kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop('archive')),
+                DBtn(label: '改名', icon: tb.Pencil.new, onPressed: () => Navigator.of(c).pop('rename')),
+              ],
+            ),
+      );
+    if (act == null || !mounted) return;
+    if (act == 'rename') {
+      final initial = label == '未命名会话' ? '' : label;
+      final ok = await showDDialog<bool>(context, (c) => _RenameSessionDialog(initial: initial, onRename: (t) => widget.store.renameSession(r.id, t)));
+      if (ok == true && mounted) setState(() {});
+    } else if (act == 'archive') {
+      final ok = await showDDialog<bool>(context, (c) => DDialog(
+            title: '归档会话',
+            kind: DNoticeKind.info,
+            body: '“$label”将从列表中隐藏，历史仍保留在服务器上。',
+            actions: [
+              DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+              DBtn(label: '归档', icon: tb.Archive.new, onPressed: () => Navigator.of(c).pop(true)),
+            ],
+          ));
+      if (ok == true) await widget.store.archiveSession(r.id, true);
+    } else if (act == 'delete') {
+      final ok = await showDDialog<bool>(context, (c) => DDialog(
+            title: '删除会话',
+            kind: DNoticeKind.warning,
+            body: '“$label”将从服务器永久删除，无法恢复。',
+            actions: [
+              DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+              DBtn(label: '删除', icon: tb.Trash.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
+            ],
+          ));
+      if (ok == true) await widget.store.deleteSession(r.id);
+    }
   }
 
   @override
@@ -922,12 +979,12 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
 
     Future<void> confirmLogout() async {
       final ok = await showDDialog<bool>(context, (c) => DDialog(
-          title: 'Sign out',
+          title: '退出登录',
           kind: DNoticeKind.warning,
-          body: 'The current session for this gateway will end. Saved gateways stay under "Gateways & connection".',
+          body: '当前网关的会话将结束。已保存的网关仍在“网关与连接”中。',
           actions: [
-            DBtn(label: 'Cancel', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
-            DBtn(label: 'Sign out', icon: tb.Logout.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
+            DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+            DBtn(label: '退出登录', icon: tb.Logout.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
           ],
         ),
       );
@@ -941,10 +998,12 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     }
 
     /// Plain text row: title, then source and time. Only the open session is
-    /// shaded; a working session gets a small live dot at the end.
+    /// shaded; a live session carries its status as a trailing pill (merged
+    /// with the old 进行中的会话 section — running sessions are rows here).
     Widget tile(SessionRow r) {
       final on = r.id == store.storedId;
-      final busy = store.activeFor(r.id)?.busy == true;
+      final act = store.activeFor(r.id);
+      final busy = act?.busy == true;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 1),
         child: Material(
@@ -953,6 +1012,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
           child: InkWell(
             borderRadius: BorderRadius.circular(D.rMd),
             onTap: () => open(r),
+            onLongPress: () => _sessionActions(r),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 52),
               child: Padding(
@@ -968,7 +1028,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   const SizedBox(width: 9),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Text(r.title.isEmpty ? 'Untitled session' : r.title,
+                      Text(r.title.isEmpty ? '未命名会话' : r.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textDirection: _dirOf(r.title),
@@ -978,47 +1038,22 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           textDirection: TextDirection.ltr, style: txt(11.5, color: D.faint, height: 1.3)),
                     ]),
                   ),
+                  if (act != null) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: (busy ? D.ok : D.muted).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(D.rPill),
+                      ),
+                      child: Text(_statusLabel(act.status),
+                          textDirection: dDirOf(_statusLabel(act.status)),
+                          style: txt(11, color: busy ? D.ok : D.muted, weight: FontWeight.w600, height: 1.2)),
+                    ),
+                  ],
                   if (busy) ...[const SizedBox(width: 10), const StatusDot(busy: true)],
                 ]),
               ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    Widget activeTile(ActiveSession a) {
-      final on = a.id == store.sid;
-      return Material(
-        color: on ? D.surfaceTop.withValues(alpha: 0.55) : Colors.transparent,
-        borderRadius: BorderRadius.circular(D.rMd),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(D.rMd),
-          onTap: () => open(SessionRow(a.key.isEmpty ? a.id : a.key, a.title, '', 0, 0)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(children: [
-                StatusDot(busy: a.busy),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(a.title.isEmpty ? 'Untitled session' : a.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textDirection: _dirOf(a.title),
-                      style: txt(14, weight: on ? FontWeight.w600 : FontWeight.w400, height: 1.35)),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: (a.busy ? D.ok : D.muted).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(D.rPill),
-                  ),
-                  child: Text(_statusLabel(a.status), textDirection: dDirOf(_statusLabel(a.status)), style: txt(11, color: a.busy ? D.ok : D.muted, weight: FontWeight.w600, height: 1.2)),
-                ),
-              ]),
             ),
           ),
         ),
@@ -1074,7 +1109,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               child: Row(children: [
                 Expanded(child: Text('Hermes', textDirection: TextDirection.ltr, style: txt(22, weight: FontWeight.w700, height: 1.2))),
                 Tooltip(
-                  message: 'Refresh',
+                  message: '刷新',
                   child: DIconBtn(
                     icon: tb.Refresh.new,
                     size: 40,
@@ -1093,8 +1128,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(color: D.surfaceHi.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(D.rPill)),
                 child: Row(children: [
-                  tabBtn('Bots', tb.Robot.new, _bots, () => setState(() => _bots = true)),
-                  tabBtn('Sessions', tb.Messages.new, !_bots, () => setState(() => _bots = false)),
+                  tabBtn('会话', tb.Messages.new, !_bots, () => setState(() => _bots = false)),
+                  tabBtn('机器人', tb.Robot.new, _bots, () => setState(() => _bots = true)),
                 ]),
               ),
             ),
@@ -1112,7 +1147,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                         cursorColor: D.accent,
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: _bots ? 'Search bots' : 'Search sessions',
+                          hintText: _bots ? '搜索机器人' : '搜索会话',
                           hintStyle: const TextStyle(color: D.faint, fontSize: 14),
                           border: InputBorder.none,
                           contentPadding: EdgeInsets.zero,
@@ -1127,7 +1162,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 icon: tb.Edit.new,
                 size: 44,
                 primary: true,
-                tooltip: 'New session',
+                tooltip: '新建会话',
                 onPressed: () {
                   Navigator.of(context).pop();
                   store.newSession();
@@ -1140,33 +1175,31 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       ? const Center(child: CircularProgressIndicator(color: kPrimary))
                       : ListView(key: ValueKey('bots-list'), padding: const EdgeInsets.only(top: 4), children: [
                           if (store.botsError != null && store.bots.isEmpty) BotsEmpty(store.botsError!),
-                          if (store.botsError == null && botRows.isEmpty) BotsEmpty(q.isEmpty ? 'No bots' : 'No results'),
+                          if (store.botsError == null && botRows.isEmpty) BotsEmpty(q.isEmpty ? '没有机器人' : '无结果'),
                           ...botRows.map(botTile),
                         ]))
                   : store.loadingSessions && store.sessions.isEmpty
                   ? const Center(child: CircularProgressIndicator(color: kPrimary))
                   : ListView(padding: const EdgeInsets.only(top: 4), children: [
-                      if (store.active.isNotEmpty) ...[
-                        DSection('Active sessions', trailing: Text('${store.active.length}', textDirection: dDirOf('${store.active.length}'), style: txt(11.5, color: D.muted))),
-                        ...store.active.map(activeTile),
-                      ],
                       if (rows.isEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 48),
-                          child: Center(child: Text(q.isEmpty ? 'No sessions' : 'No results', textDirection: dDirOf(q.isEmpty ? 'No sessions' : 'No results'), style: txt(13.5, color: D.muted))),
+                          child: Center(child: Text(q.isEmpty ? '没有会话' : '无结果', textDirection: dDirOf(q.isEmpty ? '没有会话' : '无结果'), style: txt(13.5, color: D.muted))),
                         ),
                       // The server orders by last activity; the row shows when the
                       // session began, so the list is labelled by activity, not by date.
-                      if (rows.isNotEmpty) DSection('Most recent'),
+                      if (rows.isNotEmpty) DSection('最近'),
                       ...rows.map(tile),
                     ]),
             ),
             Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),
             if (widget.onConnections != null)
-              footerBtn(tb.Server2.new, 'Gateways & connection', widget.onConnections!, value: _connName),
-            if (widget.onBackground != null) footerBtn(tb.Bolt.new, 'Background connection', widget.onBackground!),
+              footerBtn(tb.Server2.new, '网关与连接', widget.onConnections!, value: _connName),
+            footerBtn(tb.HelpCircle.new, '关于', () =>
+                showDDialog(context, (c) => _AboutDialog(baseUrl: widget.store.gw.api.baseUrl))),
+            if (widget.onBackground != null) footerBtn(tb.Bolt.new, '后台连接', widget.onBackground!),
             Row(children: [
-              Expanded(child: footerBtn(tb.Logout.new, 'Sign out', confirmLogout)),
+              Expanded(child: footerBtn(tb.Logout.new, '退出登录', confirmLogout)),
               const BioToggle(),
             ]),
           ]),
@@ -1184,9 +1217,9 @@ class ChatView extends StatelessWidget {
   final EdgeInsets insets;
 
   static const _starters = <(IconCtor, String)>[
-    (tb.ListCheck.new, 'Summarize what I did in my last session'),
-    (tb.Terminal2.new, 'Check the server status and tell me about any problem'),
-    (tb.FileText.new, 'Read the attached file and pull out the key points'),
+    (tb.ListCheck.new, '总结我上一次会话做了什么'),
+    (tb.Terminal2.new, '检查服务器状态并告诉我有没有问题'),
+    (tb.FileText.new, '阅读附件并提取要点'),
   ];
 
   @override
@@ -1213,10 +1246,10 @@ class ChatView extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             ic(tb.Messages.new, size: 36),
             const SizedBox(height: 14),
-            Text('Pick a session from the list or start a new one', textDirection: TextDirection.ltr,
+            Text('从列表选择一个会话,或新建一个', textDirection: TextDirection.ltr,
                 textAlign: TextAlign.center, style: txt(14, color: D.muted)),
             const SizedBox(height: 18),
-            DBtn(label: 'New session', icon: tb.Edit.new, onPressed: store.newSession),
+            DBtn(label: '新建会话', icon: tb.Edit.new, onPressed: store.newSession),
           ]),
         ),
       );
@@ -1232,9 +1265,9 @@ class ChatView extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('What shall we start with?', textDirection: TextDirection.ltr, style: txt(28, weight: FontWeight.w700, height: 1.25)),
+                Text('想从哪里开始?', textDirection: TextDirection.ltr, style: txt(28, weight: FontWeight.w700, height: 1.25)),
                 const SizedBox(height: 6),
-                Text('Hermes runs on your server with its tools and files.', textDirection: TextDirection.ltr, style: txt(14, color: D.muted)),
+                Text('Hermes 运行在你的服务器上,带它的工具和文件。', textDirection: TextDirection.ltr, style: txt(14, color: D.muted)),
                 const SizedBox(height: 22),
                 for (final (icon, label) in _starters)
                   Padding(
@@ -1282,7 +1315,7 @@ class RunningLine extends StatelessWidget {
         const StatusDot(busy: true),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(store.statusText.isEmpty ? 'Hermes is working...' : store.statusText, textDirection: dDirOf(store.statusText.isEmpty ? 'Hermes is working...' : store.statusText),
+          child: Text(store.statusText.isEmpty ? 'Hermes 正在工作...' : store.statusText, textDirection: dDirOf(store.statusText.isEmpty ? 'Hermes 正在工作...' : store.statusText),
               maxLines: 1, overflow: TextOverflow.ellipsis, style: txt(12.5, color: D.muted)),
         ),
       ]),
@@ -1305,7 +1338,7 @@ class _MessageTileState extends State<MessageTile> {
   void _copy(String t) {
     HapticFeedback.mediumImpact();
     Clipboard.setData(ClipboardData(text: t));
-    _snack('Copied');
+    _snack('已复制');
   }
 
   @override
@@ -1321,32 +1354,45 @@ class _MessageTileState extends State<MessageTile> {
               for (final f in it.files)
                 Padding(padding: const EdgeInsets.only(bottom: 6), child: MediaCard(path: f, compact: true)),
               if (it.text.isNotEmpty)
-                GestureDetector(
-                  onLongPress: () => _copy(it.text),
-                  child: DCard(
-                    color: D.bubble,
-                    radius: D.rLg,
-                    shadow: const [],
-                    pad: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                    child: Text(it.text, textDirection: _dirOf(it.text), style: txt(15, height: 1.55)),
+                DCard(
+                  color: D.bubble,
+                  radius: D.rLg,
+                  shadow: const [],
+                  pad: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+                  // Selectable text with tappable links: long-press selects
+                  // a range (native handles + copy menu) instead of copying
+                  // the whole bubble; a tap on a link opens the browser.
+                  child: SelectableText.rich(
+                    TextSpan(children: linkSpans(it.text, txt(15, height: 1.55))),
+                    textDirection: _dirOf(it.text),
                   ),
                 ),
             ]),
           ),
         );
       case 'assistant':
-        final media = RegExp(r'MEDIA:\s*(\S[^\n]*)').allMatches(it.text).map((m) => m[1]!.trim()).toList();
-        final body = it.text.replaceAll(RegExp(r'^[ \t]*MEDIA:[^\n]*\n?', multiLine: true), '').trim();
+        final (body, media) = splitMedia(it.text);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (body.isNotEmpty)
-            GestureDetector(
-              onLongPress: () => _copy(body),
+            // Long-press selects text (native handles + copy menu) instead of
+            // copying the whole reply; tapping a link opens the system
+            // browser. Verified against the real widget behaviour: link taps
+            // fire inside a SelectionArea in this Flutter version.
+            SelectionArea(
               child: GptMarkdownTheme(
                 gptThemeData: _mdTheme,
                 child: GptMarkdown(
-                  body,
+                  linkifyBareUrls(body),
                   textDirection: _dirOf(body),
                   style: txt(15, height: 1.7),
+                  onLinkTap: (url, _) => openExternalUrl(url),
+                  imageBuilder: (context, url, width, height) {
+                    if (isServerPath(url) && isVideoUrl(url)) {
+                      return ServerVideoCard(path: serverPathOf(url));
+                    }
+                    if (isVideoUrl(url)) return VideoCard(url: url);
+                    return InlineImage(source: url, width: width, height: height);
+                  },
                   codeBuilder: (context, name, code, closed) => DCodeBlock(
                     language: name,
                     code: code,
@@ -1359,16 +1405,16 @@ class _MessageTileState extends State<MessageTile> {
             Padding(padding: const EdgeInsets.only(top: 8), child: MediaCard(path: path)),
           if (body.isNotEmpty && it.done)
             DActionRow(textDirection: _dirOf(body), actions: [
-              (tb.Copy.new, 'Copy', () => _copy(body)),
+              (tb.Copy.new, '复制', () => _copy(body)),
             ]),
         ]);
       case 'thinking':
         final live = !it.done;
         final label = live
-            ? 'Thinking...'
+            ? '思考中...'
             : it.seconds != null && it.seconds! > 0
-                ? 'Thought for ${_arDuration(it.seconds!)}'
-                : 'Thinking';
+                ? '思考了 ${_arDuration(it.seconds!)}'
+                : '思考中';
         return DStepRow(
           icon: tb.Brain.new,
           tone: live ? D.accent : D.muted,
@@ -1462,8 +1508,8 @@ final _mdTheme = GptMarkdownThemeData(
 );
 
 String _arDuration(int s) {
-  if (s < 60) return '${s}s';
-  return '${s ~/ 60}m ${(s % 60).toString().padLeft(2, '0')}s';
+  if (s < 60) return '$s秒';
+  return '${s ~/ 60}分${(s % 60).toString().padLeft(2, '0')}秒';
 }
 
 String _tail(String s, int n) {
@@ -1525,7 +1571,7 @@ class _RequestCardState extends State<RequestCard> {
           Row(children: [
             ic(isApproval ? tb.ShieldCheck.new : tb.HelpCircle.new, size: 16, color: kFg),
             const SizedBox(width: 8),
-            Text(isApproval ? 'Permission required to run' : 'Question from Hermes', textDirection: dDirOf(isApproval ? 'Permission required to run' : 'Question from Hermes'),
+            Text(isApproval ? '需要权限才能运行' : '来自 Hermes 的问题', textDirection: dDirOf(isApproval ? '需要权限才能运行' : '来自 Hermes 的问题'),
                 style: const TextStyle(fontWeight: FontWeight.w600, color: kFg)),
           ]),
           const SizedBox(height: 8),
@@ -1546,12 +1592,12 @@ class _RequestCardState extends State<RequestCard> {
             const SizedBox(height: 10),
             Row(children: [
               Expanded(
-                  child: DBtn(label: 'Allow', dense: true, haptic: Hx.heavy, onPressed: () => widget.store.answer({'choice': 'once'}))),
+                  child: DBtn(label: '允许', dense: true, haptic: Hx.heavy, onPressed: () => widget.store.answer({'choice': 'once'}))),
               const SizedBox(width: 8),
               if (p.params['allow_session'] != false) ...[
                 Expanded(
                     child: DBtn(
-                        label: 'For session',
+                        label: '本会话',
                         dense: true,
                         kind: DBtnKind.outline,
                         onPressed: () => widget.store.answer({'choice': 'session'}))),
@@ -1559,7 +1605,7 @@ class _RequestCardState extends State<RequestCard> {
               ],
               Expanded(
                   child: DBtn(
-                      label: 'Deny',
+                      label: '拒绝',
                       dense: true,
                       kind: DBtnKind.outline,
                       haptic: Hx.heavy,
@@ -1574,7 +1620,7 @@ class _RequestCardState extends State<RequestCard> {
                 child: DBtn(
                   label: c,
                   kind: DBtnKind.outline,
-                  onPressed: () => widget.store.answer({'answer': c}),
+                  onPressed: () => widget.store.answer({'回答': c}),
                 ),
               ),
             Row(children: [
@@ -1586,7 +1632,7 @@ class _RequestCardState extends State<RequestCard> {
                     cursorColor: D.accent,
                     decoration: const InputDecoration(
                       isDense: true,
-                      hintText: 'Another answer',
+                      hintText: '换个回答',
                       hintStyle: TextStyle(color: D.muted, fontSize: 13.5),
                       border: InputBorder.none,
                       contentPadding: EdgeInsets.zero,
@@ -1664,7 +1710,7 @@ class _ComposerState extends State<Composer> {
 
   Future<void> startRec() async {
     if (!await rec.hasPermission()) {
-      if (mounted) _say('Microphone permission is required');
+      if (mounted) _say('需要麦克风权限');
       return;
     }
     final dir = await getTemporaryDirectory();
@@ -1697,7 +1743,7 @@ class _ComposerState extends State<Composer> {
         ctl.text = cur.isEmpty ? text : '$cur $text';
         ctl.selection = TextSelection.collapsed(offset: ctl.text.length);
       } else if (mounted) {
-        _say('No speech was captured');
+        _say('未捕获到语音');
       }
     } catch (e) {
       if (mounted) _say('$e');
@@ -1718,13 +1764,13 @@ class _ComposerState extends State<Composer> {
     try {
       files = await FilePicker.pickFiles();
     } catch (e) {
-      _say('Could not open the file picker: $e');
+      _say('无法打开文件选择器：$e');
       return;
     }
     for (final f in files) {
       final len = await f.length() ?? 0;
       if (len > 25 * 1024 * 1024) {
-        _say('${f.name} is larger than 25 MB');
+        _say('${f.name} 超过 25 MB');
         continue;
       }
       widget.store.attach(f.name, await f.readAsBytes());
@@ -1765,10 +1811,10 @@ class _ComposerState extends State<Composer> {
             Row(children: [
               ic(tb.Clock.new, size: 15),
               const SizedBox(width: 7),
-              Expanded(child: Text('Queued (${store.queued.length})', textDirection: dDirOf('Queued (${store.queued.length})'), style: txt(12.5, weight: FontWeight.w600))),
+              Expanded(child: Text('已排队（${store.queued.length}）', textDirection: dDirOf('已排队（${store.queued.length}）'), style: txt(12.5, weight: FontWeight.w600))),
               if (!store.running)
                 DIconBtn(
-                  icon: tb.Refresh.new, size: 28, tooltip: 'Resend queue',
+                  icon: tb.Refresh.new, size: 28, tooltip: '重发队列',
                   onPressed: store.submitting ? null : store.retryQueue,
                 ),
             ]),
@@ -1778,7 +1824,7 @@ class _ComposerState extends State<Composer> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
                     Expanded(
-                      child: Text(store.queued[i].text.isEmpty ? 'Attachments' : store.queued[i].text,
+                      child: Text(store.queued[i].text.isEmpty ? '附件' : store.queued[i].text,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textDirection: _dirOf(store.queued[i].text),
@@ -1836,7 +1882,7 @@ class _ComposerState extends State<Composer> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          isSkill ? 'Skill' : c.description,
+                          isSkill ? '技能' : c.description,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textDirection: _dirOf(c.description),
@@ -1896,7 +1942,7 @@ class _ComposerState extends State<Composer> {
                 Text('${elapsed.inMinutes}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
                     textDirection: TextDirection.ltr, style: txt(13, color: D.danger)),
                 const SizedBox(width: 10),
-                Expanded(child: Text('Recording; transcribed via Groq when stopped', textDirection: TextDirection.ltr, style: txt(12, color: D.muted))),
+                Expanded(child: Text('录音中;停止后用 Groq 转写', textDirection: TextDirection.ltr, style: txt(12, color: D.muted))),
               ]),
             )
           : Padding(
@@ -1911,10 +1957,10 @@ class _ComposerState extends State<Composer> {
               cursorColor: D.accent,
               decoration: InputDecoration(
                 hintText: transcribing
-                    ? 'Transcribing...'
+                    ? '转写中...'
                     : store.running
-                        ? 'Hermes is working: type to steer or queue'
-                        : 'Type a message, or / for commands',
+                        ? 'Hermes 正在工作:输入可指引或排队'
+                        : '输入消息,或输入 / 查看命令',
                 hintStyle: txt(14, color: D.muted),
                 border: InputBorder.none,
                 isDense: true,
@@ -1932,14 +1978,14 @@ class _ComposerState extends State<Composer> {
                 alignment: AlignmentDirectional.centerStart,
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
                   DBtn(
-                    label: 'Steer',
+                    label: '指引',
                     icon: tb.Directions.new,
                     dense: true,
                     haptic: Hx.heavy,
                     onPressed: store.submitting ? null : () => steerOrQueue(steer: true),
                   ),
                   DBtn(
-                    label: 'Queue',
+                    label: '排队',
                     icon: tb.Clock.new,
                     kind: DBtnKind.outline,
                     dense: true,
@@ -1954,7 +2000,7 @@ class _ComposerState extends State<Composer> {
           Row(children: [
             if (recording) ...[
               DBtn(
-                label: 'Cancel',
+                label: '取消',
                 icon: tb.X.new,
                 kind: DBtnKind.ghost,
                 dense: true,
@@ -1962,11 +2008,11 @@ class _ComposerState extends State<Composer> {
               ),
               const Spacer(),
             ] else ...[
-              DIconBtn(icon: tb.Paperclip.new, size: 40, tooltip: 'Attach file', onPressed: pickFiles),
+              DIconBtn(icon: tb.Paperclip.new, size: 40, tooltip: '附加文件', onPressed: pickFiles),
               DIconBtn(
                 icon: tb.Slash.new,
                 size: 40,
-                tooltip: 'Commands',
+                tooltip: '命令',
                 onPressed: () {
                   ctl.text = '/';
                   ctl.selection = const TextSelection.collapsed(offset: 1);
@@ -1995,7 +2041,7 @@ class _ComposerState extends State<Composer> {
                 icon: recording ? tb.PlayerStop.new : tb.Microphone.new,
                 active: recording,
                 size: 40,
-                tooltip: recording ? 'Stop recording' : 'Voice dictation',
+                tooltip: recording ? '停止录音' : '语音听写',
                 haptic: recording ? Hx.medium : Hx.heavy,
                 onPressed: recording ? () => stopRec() : startRec,
               ),
@@ -2006,7 +2052,7 @@ class _ComposerState extends State<Composer> {
                 primary: true,
                 active: store.running,
                 size: 40,
-                tooltip: store.running ? 'Stop' : 'Send',
+                tooltip: store.running ? '停止' : '发送',
                 haptic: store.running ? Hx.heavy : Hx.medium,
                 onPressed: store.running ? store.interrupt : (canAct ? send : null),
               ),
@@ -2019,23 +2065,342 @@ class _ComposerState extends State<Composer> {
 }
 
 String _effortLabel(String e) => switch (e) {
-      'none' => 'None',
-      'minimal' => 'Minimal',
-      'low' => 'Low',
-      'medium' => 'Medium',
-      'high' => 'High',
-      'xhigh' => 'Extra high',
-      'max' => 'Max',
+      'none' => '无',
+      'minimal' => '最低',
+      'low' => '低',
+      'medium' => '中',
+      'high' => '高',
+      'xhigh' => '极高',
+      'max' => '最大',
       '' => 'Default',
       _ => e,
     };
 
 /// Compact Thinking level for tight segment cells (always English).
 String _effortShort(String e) => switch (e) {
-      'medium' => 'Med',
-      'xhigh' => 'X-High',
+      'medium' => '中',
+      'xhigh' => '极高',
       _ => _effortLabel(e),
     };
+
+/// Drawer rename: one text field, committed through the store's
+/// ``session.mutate rename``. Pops true only when the gateway accepted it.
+class _RenameSessionDialog extends StatefulWidget {
+  const _RenameSessionDialog({required this.initial, required this.onRename});
+  final String initial;
+  final Future<bool> Function(String title) onRename;
+  @override
+  State<_RenameSessionDialog> createState() => _RenameSessionDialogState();
+}
+
+class _RenameSessionDialogState extends State<_RenameSessionDialog> {
+  late final TextEditingController ctl = TextEditingController(text: widget.initial);
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    ctl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (busy) return;
+    final t = ctl.text.trim();
+    if (t.isEmpty) {
+      setState(() => error = '标题不能为空。');
+      return;
+    }
+    if (t == widget.initial) {
+      Navigator.of(context).pop(false);
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final ok = await widget.onRename(t);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('重命名会话', textDirection: dDirOf('重命名会话'), style: txt(17, weight: FontWeight.w700, height: 1.35)),
+            const SizedBox(height: 14),
+            DInput(
+              child: Row(children: [
+                ic(tb.Edit.new, size: 16),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: ctl,
+                    autofocus: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _save(),
+                    textDirection: TextDirection.ltr,
+                    style: txt(14.5),
+                    cursorColor: D.accent,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: '新的会话标题',
+                      hintStyle: txt(14.5, color: D.faint),
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger)),
+            ],
+            const SizedBox(height: 20),
+            DBtn(label: busy ? '保存中…' : '保存', icon: tb.Check.new, onPressed: busy ? null : _save),
+            const SizedBox(height: 8),
+            DBtn(label: '取消', kind: DBtnKind.outline, onPressed: busy ? null : () => Navigator.of(context).pop(false)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Release identity + in-app updater (About page). The update manifest lives
+/// on the gateway host's LAN file server (`version.json` beside the APK);
+/// comparing versionCode (not the version string) decides the offer.
+class _AboutDialog extends StatefulWidget {
+  const _AboutDialog({required this.baseUrl});
+  final String baseUrl;
+  @override
+  State<_AboutDialog> createState() => _AboutDialogState();
+}
+
+class _AboutDialogState extends State<_AboutDialog> {
+  static const _repo = 'JimWang-sg/hermes_android';
+  String? note;
+  String? error;
+  /// The offered update: [version, code, downloadUrl] parsed from the latest
+  /// GitHub release (tag `v1.4.6+13`), with the LAN file server as fallback.
+  Map<String, dynamic>? manifest;
+  double? progress;
+  bool busy = false;
+
+  Future<Map<String, dynamic>?> _fetchGitHub() async {
+    final r = await http
+        .get(Uri.parse('https://api.github.com/repos/$_repo/releases/latest'),
+            headers: {'User-Agent': 'hermes-mobile', 'Accept': 'application/vnd.github+json'})
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw 'GitHub 无响应（代码 ${r.statusCode}）';
+    final rel = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+    final tag = (rel['tag_name'] as String? ?? '').split('+');
+    final code = int.tryParse(tag.length > 1 ? tag[1] : '') ?? 0;
+    if (code == 0) throw '发布信息无法解析（tag ${rel['tag_name']}）';
+    final assets = (rel['assets'] as List? ?? const []);
+    final apk = assets.map((a) => a as Map).firstWhere(
+        (a) => (a['name'] as String? ?? '').endsWith('.apk'),
+        orElse: () => throw '发布里没有 APK 安装包');
+    return {
+      'version': tag[0].replaceFirst(RegExp(r'^v'), ''),
+      'versionCode': code,
+      'url': apk['browser_download_url'],
+      'name': apk['name'],
+      'notes': rel['body'] is String ? rel['body'] as String : '',
+    };
+  }
+
+  /// The LAN file server rides on the gateway host, port 8765 (serves
+  /// version.json beside the APK when GitHub is unreachable).
+  Future<Map<String, dynamic>?> _fetchLan() async {
+    final host = Uri.parse(widget.baseUrl).host;
+    final r = await http
+        .get(Uri.parse('http://$host:8765/version.json'))
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode != 200) throw '更新服务无响应（代码 ${r.statusCode}）';
+    final m = Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+    return {
+      'version': m['version'],
+      'versionCode': m['versionCode'] is int ? m['versionCode'] as int : 0,
+      'url': 'http://$host:8765/${m['apk']}',
+      'name': m['apk'],
+      'notes': m['notes'] is String ? m['notes'] as String : '',
+    };
+  }
+
+  Future<void> _check() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+      note = '正在检查更新…';
+      manifest = null;
+      progress = null;
+    });
+    try {
+      final m = (await _fetchGitHub()) ?? await _fetchLan();
+      if (m == null) throw '没有可用的更新源';
+      final code = m['versionCode'] as int;
+      if (code <= kAppBuild) {
+        setState(() {
+          busy = false;
+          manifest = null;
+          note = '已是最新版本（$kAppVersion，构建 $kAppBuild）。';
+        });
+        return;
+      }
+      setState(() {
+        busy = false;
+        manifest = m;
+        note = '发现新版本 ${m['version']}（构建 $code）'
+            '${(m['notes'] as String).isNotEmpty ? '：${m['notes']}' : ''}';
+      });
+    } on TimeoutException {
+      setState(() {
+        busy = false;
+        error = '连接更新服务超时，请检查网络。';
+      });
+    } catch (e) {
+      try {
+        final m = await _fetchLan();
+        final code = m?['versionCode'] as int? ?? 0;
+        if (m != null && code > kAppBuild) {
+          setState(() {
+            busy = false;
+            manifest = m;
+            note = '（GitHub 不可达，走局域网源）发现新版本 ${m['version']}（构建 $code）';
+          });
+          return;
+        }
+        if (m != null && code > 0) {
+          setState(() {
+            busy = false;
+            manifest = null;
+            note = '已是最新版本（$kAppVersion，构建 $kAppBuild）。';
+          });
+          return;
+        }
+      } catch (_) {}
+      setState(() {
+        busy = false;
+        error = '检查更新失败：$e';
+      });
+    }
+  }
+
+  Future<void> _downloadAndInstall() async {
+    final m = manifest;
+    if (m == null || busy) return;
+    final name = m['name'] is String && (m['name'] as String).isNotEmpty ? m['name'] as String : 'app-release.apk';
+    setState(() {
+      busy = true;
+      error = null;
+      note = '开始下载…';
+      progress = 0;
+    });
+    try {
+      final client = http.Client();
+      final res = await client.send(http.Request('GET', Uri.parse(m['url'] as String)));
+      if (res.statusCode != 200) throw '下载失败（代码 ${res.statusCode}）';
+      final total = res.contentLength ?? 0;
+      final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}apks');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      final sink = file.openWrite(mode: FileMode.write);
+      var received = 0;
+      await for (final chunk in res.stream) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (total > 0 && mounted) setState(() => progress = received / total);
+      }
+      await sink.flush();
+      await sink.close();
+      client.close();
+      setState(() {
+        busy = false;
+        progress = null;
+        note = '下载完成，正在启动安装…';
+      });
+      await const MethodChannel('app/updater').invokeMethod('installApk', {'path': file.path});
+      if (mounted) setState(() => note = '安装器已启动，按提示确认安装。');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = null;
+          error = '下载更新失败：$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final offered = manifest != null && (manifest!['versionCode'] as int? ?? 0) > kAppBuild;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('关于', textDirection: dDirOf('关于'), style: txt(17, weight: FontWeight.w700, height: 1.35)),
+            const SizedBox(height: 14),
+            Row(children: [
+              ic(tb.InfoCircle.new, size: 18, color: D.accent),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Hermes 手机端', style: txt(14.5, weight: FontWeight.w600))),
+              Text('版本 $kAppVersion（构建 $kAppBuild）', style: txt(12.5, color: D.muted)),
+            ]),
+            if (note != null) ...[
+              const SizedBox(height: 12),
+              Text(note!, textDirection: dDirOf(note!), style: txt(13, color: D.muted, height: 1.55)),
+            ],
+            if (progress != null) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(D.rPill),
+                child: LinearProgressIndicator(value: progress, minHeight: 5, backgroundColor: D.surfaceHi, color: D.accent),
+              ),
+              const SizedBox(height: 6),
+              Text('已下载 ${(progress! * 100).toStringAsFixed(0)}%', textDirection: TextDirection.ltr, style: txt(11.5, color: D.muted)),
+            ],
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger)),
+            ],
+            const SizedBox(height: 18),
+            DBtn(
+              label: offered ? '下载并安装 ${manifest!['version']}' : (busy ? '请稍候…' : '检查更新'),
+              icon: offered ? tb.Download.new : tb.Refresh.new,
+              onPressed: busy ? null : (offered ? _downloadAndInstall : _check),
+            ),
+            const SizedBox(height: 8),
+            DBtn(label: '关闭', kind: DBtnKind.outline, onPressed: busy ? null : () => Navigator.of(context).pop(false)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 Future<void> showModelSheet(BuildContext context, HermesStore store) {
   store.loadModels();
@@ -2108,7 +2473,7 @@ class _ModelSheetState extends State<ModelSheet> {
         Row(children: [
           ic(tb.Brain.new, size: 17, color: D.accent),
           const SizedBox(width: 12),
-          Text('Thinking', textDirection: TextDirection.ltr, style: txt(14, weight: FontWeight.w500)),
+          Text('思考中', textDirection: TextDirection.ltr, style: txt(14, weight: FontWeight.w500)),
           const Spacer(),
           Text(_effortLabel(effort), textDirection: TextDirection.ltr, style: txt(12, color: D.faint)),
         ]),
@@ -2123,6 +2488,12 @@ class _ModelSheetState extends State<ModelSheet> {
         ),
       ]),
     );
+  }
+
+  Future<void> _showAddCustomModelDialog(BuildContext context) async {
+    final added = await showDDialog<bool>(
+        context, (c) => _AddCustomModelDialog(store: widget.store));
+    if (added == true && context.mounted) setState(() {});
   }
 
   @override
@@ -2179,15 +2550,15 @@ class _ModelSheetState extends State<ModelSheet> {
                           confirm: (message) async {
                             if (!context.mounted) return false;
                             return await showDDialog<bool>(context, (c) => DDialog(
-                              title: 'Confirm model change',
+                              title: '确认切换模型',
                               kind: DNoticeKind.warning,
-                              body: 'Selected model: ${m.model}\n\n'
-                                  'Changing it may affect context size or conversation cost. Review the server warning:\n\n'
+                              body: '已选模型：${m.model}\n\n'
+                                  '更换可能影响上下文大小或对话费用。请查看服务器警告：\n\n'
                                   '$message',
                               actions: [
-                                DBtn(label: 'Keep current model', kind: DBtnKind.outline,
+                                DBtn(label: '保持当前模型', kind: DBtnKind.outline,
                                     onPressed: () => Navigator.of(c).pop(false)),
-                                DBtn(label: 'Change model', icon: tb.Check.new,
+                                DBtn(label: '切换模型', icon: tb.Check.new,
                                     onPressed: () => Navigator.of(c).pop(true)),
                               ],
                             )) ?? false;
@@ -2215,8 +2586,45 @@ class _ModelSheetState extends State<ModelSheet> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: txt(11, color: D.muted, height: 1.35)),
+                            if (m.isCustom)
+                              Container(
+                                margin: const EdgeInsets.only(top: 3),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: D.accent.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(D.rPill),
+                                ),
+                                child: Text('自定义', textDirection: TextDirection.ltr, style: txt(10, color: D.accent, height: 1.2)),
+                              ),
                           ]),
                         ),
+                        if (m.isCustom)
+                          GestureDetector(
+                            onTap: () async {
+                              H.fire(Hx.select);
+                              final ok = await showDDialog<bool>(context, (c) => DDialog(
+                                    title: '删除自定义模型',
+                                    kind: DNoticeKind.warning,
+                                    body: '“${m.model}”将从自定义模型中删除，服务器上的模型不受影响。',
+                                    actions: [
+                                      DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+                                      DBtn(
+                                          label: '删除',
+                                          icon: tb.Trash.new,
+                                          kind: DBtnKind.danger,
+                                          haptic: Hx.heavy,
+                                          onPressed: () => Navigator.of(c).pop(true)),
+                                    ],
+                                  ));
+                              if (ok == true && context.mounted) {
+                                await widget.store.removeCustomModel(m.provider, m.model);
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: ic(tb.Trash.new, size: 15, color: D.muted),
+                            ),
+                          ),
                         // Selected mark: a small glass drop (same rim, lit top
                         // edge and soft shadow as every glass control) holding
                         // a coral check, scaling in when the row becomes current.
@@ -2270,7 +2678,7 @@ class _ModelSheetState extends State<ModelSheet> {
                 child: Row(children: [
                   ic(tb.Cpu.new, size: 18, color: D.accent),
                   const SizedBox(width: 8),
-                  Expanded(child: Text('Model & settings', textDirection: TextDirection.ltr, style: txt(17, weight: FontWeight.w700))),
+                  Expanded(child: Text('模型与设置', textDirection: TextDirection.ltr, style: txt(17, weight: FontWeight.w700))),
                   AnimatedOpacity(
                     opacity: busy ? 1 : 0,
                     duration: D.tIn,
@@ -2289,16 +2697,16 @@ class _ModelSheetState extends State<ModelSheet> {
                   child: Column(children: [
                     _effortRow(effort),
                     Container(height: 1, margin: const EdgeInsetsDirectional.only(start: 43), color: D.borderSoft),
-                    _switchRow(tb.Bolt.new, 'Fast mode', fast, (v) => s.setConfig('fast', v ? 'fast' : 'normal')),
+                    _switchRow(tb.Bolt.new, '快速模式', fast, (v) => s.setConfig('fast', v ? 'fast' : 'normal')),
                     Container(height: 1, margin: const EdgeInsetsDirectional.only(start: 43), color: D.borderSoft),
-                    _switchRow(tb.ShieldOff.new, 'Auto-approve for this session', yolo,
+                    _switchRow(tb.ShieldOff.new, '本会话自动批准', yolo,
                         (v) => s.setConfig('yolo', v ? 'on' : 'off')),
                   ]),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                child: Text('Models', textDirection: TextDirection.ltr, style: txt(12, color: D.faint, weight: FontWeight.w600, height: 1.3)),
+                child: Text('模型', textDirection: TextDirection.ltr, style: txt(12, color: D.faint, weight: FontWeight.w600, height: 1.3)),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -2313,7 +2721,7 @@ class _ModelSheetState extends State<ModelSheet> {
                         cursorColor: D.accent,
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: 'Search model or provider',
+                          hintText: '搜索模型或服务商',
                           hintStyle: txt(14, color: D.faint),
                           border: InputBorder.none,
                           contentPadding: EdgeInsets.zero,
@@ -2332,12 +2740,24 @@ class _ModelSheetState extends State<ModelSheet> {
                   child: s.models.isEmpty
                       ? const Center(key: ValueKey('load'), child: CircularProgressIndicator(color: D.accent))
                       : list.isEmpty
-                          ? Center(key: const ValueKey('none'), child: Text('No results', textDirection: TextDirection.ltr, style: txt(13, color: D.muted)))
+                          ? Center(key: const ValueKey('none'), child: Text('无结果', textDirection: TextDirection.ltr, style: txt(13, color: D.muted)))
                           : ListView(
                               key: const ValueKey('list'),
                               padding: const EdgeInsets.symmetric(horizontal: 12),
                               children: rows,
                             ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: DBtn(
+                  label: '添加自定义模型',
+                  icon: tb.Plus.new,
+                  kind: DBtnKind.outline,
+                  onPressed: () {
+                    H.fire(Hx.select);
+                    _showAddCustomModelDialog(context);
+                  },
                 ),
               ),
               const SizedBox(height: 8),
@@ -2350,13 +2770,133 @@ class _ModelSheetState extends State<ModelSheet> {
 }
 
 
+/// Dialog for adding a hand-entered model (provider + model name) to the
+/// picker. Stored on this device only; the gateway never sees it, so it also
+/// covers models the server's picker cache has not picked up yet.
+class _AddCustomModelDialog extends StatefulWidget {
+  const _AddCustomModelDialog({required this.store});
+  final HermesStore store;
+  @override
+  State<_AddCustomModelDialog> createState() => _AddCustomModelDialogState();
+}
+
+class _AddCustomModelDialogState extends State<_AddCustomModelDialog> {
+  final provider = TextEditingController();
+  final model = TextEditingController();
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    provider.dispose();
+    model.dispose();
+    super.dispose();
+  }
+
+  Widget _field(String label, TextEditingController c, IconCtor icon, String hint) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          child: Text(label, textDirection: dDirOf(label), style: txt(12.5, color: D.muted, weight: FontWeight.w600)),
+        ),
+        DInput(
+          child: Row(children: [
+            ic(icon, size: 16),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: c,
+                textDirection: TextDirection.ltr,
+                style: txt(14.5),
+                cursorColor: D.accent,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: hint,
+                  hintStyle: txt(14.5, color: D.faint),
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ]);
+
+  Future<void> _save() async {
+    if (busy) return;
+    if (provider.text.trim().isEmpty || model.text.trim().isEmpty) {
+      setState(() => error = '请填写服务商和模型名。');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final ok = await widget.store.addCustomModel(provider.text, model.text);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: D.accent.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(child: ic(tb.Plus.new, size: 19, color: D.accent)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Text('添加自定义模型', textDirection: dDirOf('添加自定义模型'),
+                      style: txt(17, weight: FontWeight.w700, height: 1.35))),
+              DIconBtn(icon: tb.X.new, size: 36, tooltip: '关闭', onPressed: () => Navigator.of(context).maybePop()),
+            ]),
+            const SizedBox(height: 14),
+            Text('填入服务商和模型名，例如服务商 workbuddy、模型 deepseek-v4-pro。保存后会出现在模型列表中，仅保存在本机。',
+                textDirection: TextDirection.ltr, style: txt(13.5, color: D.muted, height: 1.65)),
+            const SizedBox(height: 14),
+            _field('服务商', provider, tb.Cpu.new, '如 workbuddy'),
+            const SizedBox(height: 10),
+            _field('模型', model, tb.Brain.new, '如 deepseek-v4-pro'),
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger)),
+            ],
+            const SizedBox(height: 20),
+            DBtn(label: '保存', icon: tb.Check.new, onPressed: busy ? null : _save),
+            const SizedBox(height: 8),
+            DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(context).maybePop()),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 String _statusLabel(String s) => switch (s) {
-      'working' => 'Working',
-      'streaming' => 'Writing',
-      'waiting' => 'Waiting for you',
-      'starting' => 'Starting',
-      'resuming' => 'Resuming',
-      _ => 'Idle',
+      'working' => '工作中',
+      'streaming' => '书写中',
+      'waiting' => '等待你输入',
+      'starting' => '启动中',
+      'resuming' => '恢复中',
+      _ => '空闲',
     };
 
 /// Pulsing green dot for sessions/agents that are working.
@@ -2426,13 +2966,13 @@ class _BioToggleState extends State<BioToggle> {
       icon: tb.Fingerprint.new,
       size: 40,
       tint: on ? kOk : kMfg,
-      tooltip: on ? 'Biometric lock is on' : 'Biometric lock is off',
+      tooltip: on ? '生物识别锁定已开启' : '生物识别锁定已关闭',
       onPressed: () async {
         if (!await biometricCheck()) return;
         await HermesApi.setBiometric(!on);
         setState(() => on = !on);
         if (context.mounted) {
-          _snack(on ? 'Biometric lock enabled' : 'Biometric lock disabled');
+          _snack(on ? '生物识别锁定已启用' : '生物识别锁定已停用');
         }
       },
     );
@@ -2507,7 +3047,7 @@ class AttachChip extends StatelessWidget {
         a.uploading
             ? const RepaintBoundary(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent)))
             : Tooltip(
-                message: a.error == null ? a.name : 'Upload failed; resend to retry: ${a.error}',
+                message: a.error == null ? a.name : '上传失败，重新发送可重试：${a.error}',
                 child: ic(a.error == null ? _fileIcon(a.name) : tb.AlertCircle.new,
                     size: 15, color: a.error == null ? D.accent : D.danger),
               ),
@@ -2520,6 +3060,487 @@ class AttachChip extends StatelessWidget {
         const SizedBox(width: 2),
         DIconBtn(icon: tb.X.new, size: 28, onPressed: () => onRemove(a)),
       ]),
+    );
+  }
+}
+
+/// Inline player for a markdown image that points at a video file
+/// (`![alt](https://.../x.mp4)`). The markdown widget renders any image as a
+/// bitmap, so a video URL shows as a broken placeholder; this plays it
+/// instead. Tap the frame to start, tap again to pause; the bar below scrubs
+/// and shows the time, and the link button opens the same URL in the system
+/// browser.
+class VideoCard extends StatefulWidget {
+  const VideoCard({super.key, required String this.url}) : filePath = null;
+  const VideoCard.file({super.key, required String this.filePath}) : url = null;
+  final String? url;
+  final String? filePath;
+  @override
+  State<VideoCard> createState() => _VideoCardState();
+}
+
+class _VideoCardState extends State<VideoCard> {
+  VideoPlayerController? _c;
+  bool _loading = false;
+  String? _error;
+  bool _wasPlaying = false;
+
+  Future<void> _toggle() async {
+    final c = _c;
+    if (c == null) {
+      if (_loading) return;
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+      final ctrl = widget.filePath != null
+          ? VideoPlayerController.file(File(widget.filePath!))
+          : VideoPlayerController.networkUrl(Uri.parse(widget.url!));
+      try {
+        await ctrl.initialize();
+        await ctrl.play();
+      } catch (_) {
+        ctrl.dispose();
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            _error = '视频无法播放';
+          });
+        }
+        return;
+      }
+      if (!mounted) {
+        ctrl.dispose();
+        return;
+      }
+      ctrl.addListener(_onTick);
+      setState(() {
+        _c = ctrl;
+        _loading = false;
+      });
+      return;
+    }
+    if (c.value.isPlaying) {
+      await c.pause();
+    } else {
+      if (c.value.isCompleted) await c.seekTo(Duration.zero);
+      await c.play();
+    }
+  }
+
+  // Rebuild only when the playing state flips, so the play/pause icon tracks
+  // the video without rebuilding on every position update.
+  void _onTick() {
+    final c = _c;
+    if (c == null || !mounted) return;
+    if (c.value.isPlaying != _wasPlaying || c.value.isCompleted) {
+      _wasPlaying = c.value.isPlaying;
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _c?.removeListener(_onTick);
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    final initialized = c != null && c.value.isInitialized;
+    return DCard(
+      color: D.surfaceHi,
+      radius: D.rMd,
+      border: D.borderSoft,
+      pad: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        GestureDetector(
+          onTap: _toggle,
+          child: initialized
+              ? AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c))
+              : AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    color: Colors.black,
+                    child: Center(
+                      child: _loading
+                          ? const RepaintBoundary(
+                              child: SizedBox(
+                                  width: 26,
+                                  height: 26,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: D.accent)))
+                          : _error != null
+                              ? Column(mainAxisSize: MainAxisSize.min, children: [
+                                  ic(tb.PhotoOff.new, size: 26, color: D.muted),
+                                  const SizedBox(height: 8),
+                                  Text(_error!,
+                                      textDirection: TextDirection.ltr,
+                                      style: txt(12.5, color: D.muted)),
+                                ])
+                              : Container(
+                                  width: 56,
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                      color: D.accent.withValues(alpha: 0.92),
+                                      shape: BoxShape.circle),
+                                  child: Center(
+                                      child: ic(tb.PlayerPlay.new,
+                                          size: 26, color: D.onAccent)),
+                                ),
+                    ),
+                  ),
+                ),
+        ),
+        if (initialized)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(children: [
+              DIconBtn(
+                icon: c.value.isPlaying ? tb.PlayerPause.new : tb.PlayerPlay.new,
+                size: 34,
+                tooltip: c.value.isPlaying ? '暂停' : '播放',
+                onPressed: _toggle,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: VideoProgressIndicator(c,
+                    allowScrubbing: true,
+                    colors: const VideoProgressColors(
+                        playedColor: D.accent,
+                        bufferedColor: D.borderSoft,
+                        backgroundColor: D.borderSoft)),
+              ),
+              const SizedBox(width: 8),
+              ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: c,
+                builder: (context, v, _) => Text(
+                    '${_fmtTime(v.position)} / ${_fmtTime(v.duration)}',
+                    textDirection: TextDirection.ltr,
+                    style: txt(11.5, color: D.muted)),
+              ),
+              if (widget.url != null)
+                DIconBtn(
+                  icon: tb.ExternalLink.new,
+                  size: 34,
+                  tooltip: '在浏览器中打开',
+                  onPressed: () => openExternalUrl(widget.url!),
+                ),
+            ]),
+          )
+        else if (_error != null && widget.url != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: DBtn(
+              label: '在浏览器中打开',
+              icon: tb.ExternalLink.new,
+              kind: DBtnKind.outline,
+              onPressed: () => openExternalUrl(widget.url!),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+String _fmtTime(Duration d) {
+  final s = d.inSeconds;
+  return '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+/// An inline markdown image: resolves any source (server path, network URL,
+/// base64 data image) to bytes and shows it, with a download entry — tap
+/// the picture to view it full-screen, tap the download button to save it
+/// to the gallery.
+class InlineImage extends StatefulWidget {
+  const InlineImage({super.key, required this.source, this.width, this.height});
+  final String source;
+  final double? width;
+  final double? height;
+  @override
+  State<InlineImage> createState() => _InlineImageState();
+}
+
+class _InlineImageState extends State<InlineImage> {
+  List<int>? _bytes;
+  String? _error;
+  bool _busy = false;
+  bool _saving = false;
+  bool _saved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  Future<void> _fetch() async {
+    final src = widget.source;
+    setState(() => _busy = true);
+    try {
+      List<int> b;
+      if (isServerPath(src)) {
+        final api = currentApi;
+        if (api == null) throw '未连接服务器';
+        b = await api.download(serverPathOf(src));
+      } else if (src.startsWith('data:image/')) {
+        final comma = src.indexOf(',');
+        if (comma < 0) throw '图片数据无效';
+        b = base64Decode(src.substring(comma + 1));
+      } else {
+        final r = await http
+            .get(Uri.parse(src))
+            .timeout(const Duration(seconds: 60));
+        if (r.statusCode != 200) throw '下载失败（代码 ${r.statusCode}）';
+        b = r.bodyBytes;
+      }
+      if (mounted) setState(() => _bytes = b);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _save() async {
+    final b = _bytes;
+    if (b == null || _saving) return;
+    setState(() {
+      _saving = true;
+      _saved = false;
+    });
+    try {
+      await Gal.putImageBytes(Uint8List.fromList(b),
+          name: galImageName(widget.source));
+      if (mounted) setState(() => _saved = true);
+    } catch (e) {
+      if (mounted) setState(() => _error = '保存失败：$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _openViewer() {
+    final b = _bytes;
+    if (b == null) return;
+    showDialog(
+        context: context,
+        builder: (_) =>
+            ImageViewerDialog(bytes: b, name: galImageName(widget.source)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bytes != null) {
+      return Stack(children: [
+        GestureDetector(
+          onTap: _openViewer,
+          child: Image.memory(Uint8List.fromList(_bytes!),
+              width: widget.width, height: widget.height, fit: BoxFit.contain),
+        ),
+        Positioned(
+          right: 6,
+          bottom: 6,
+          child: GestureDetector(
+            onTap: _save,
+            child: Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  shape: BoxShape.circle),
+              child: _saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
+                  : ic(_saved ? tb.Check.new : tb.Download.new,
+                      size: 16, color: Colors.white),
+            ),
+          ),
+        ),
+      ]);
+    }
+    return Container(
+      height: 120,
+      alignment: Alignment.center,
+      child: _busy
+          ? const RepaintBoundary(
+              child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 1.8, color: D.accent)))
+          : Column(mainAxisSize: MainAxisSize.min, children: [
+              ic(tb.PhotoOff.new, size: 24, color: D.muted),
+              if (_error != null) ...[
+                const SizedBox(height: 6),
+                Text(_error!,
+                    textDirection: TextDirection.ltr,
+                    style: txt(11.5, color: D.muted)),
+              ],
+            ]),
+    );
+  }
+}
+
+/// Full-screen image viewer: pinch to zoom, save to the gallery, close.
+class ImageViewerDialog extends StatefulWidget {
+  const ImageViewerDialog({super.key, required this.bytes, required this.name});
+  final List<int> bytes;
+  final String name;
+  @override
+  State<ImageViewerDialog> createState() => _ImageViewerDialogState();
+}
+
+class _ImageViewerDialogState extends State<ImageViewerDialog> {
+  bool _saving = false;
+  bool _saved = false;
+  String? _error;
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _saved = false;
+      _error = null;
+    });
+    try {
+      await Gal.putImageBytes(Uint8List.fromList(widget.bytes),
+          name: widget.name);
+      if (mounted) setState(() => _saved = true);
+    } catch (e) {
+      if (mounted) setState(() => _error = '保存失败：$e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.black,
+      insetPadding: EdgeInsets.zero,
+      child: Stack(children: [
+        Center(
+          child: InteractiveViewer(
+            minScale: 0.5,
+            maxScale: 4,
+            child: Image.memory(Uint8List.fromList(widget.bytes)),
+          ),
+        ),
+        Positioned(
+          top: MediaQuery.of(context).padding.top + 8,
+          right: 12,
+          child: Container(
+            decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.55),
+                shape: BoxShape.circle),
+            child: DIconBtn(
+                icon: tb.X.new,
+                size: 36,
+                tooltip: '关闭',
+                onPressed: () => Navigator.of(context).maybePop()),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: MediaQuery.of(context).padding.bottom + 16,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!,
+                      textDirection: TextDirection.ltr,
+                      style: txt(12.5, color: D.danger)),
+                ),
+              DBtn(
+                label: _saved ? '已保存到相册' : '保存到相册',
+                icon: _saved ? tb.Check.new : tb.Download.new,
+                onPressed: _saving ? null : _save,
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// A video whose file lives on the server's disk: download it to the phone
+/// first, then play the local copy.
+class ServerVideoCard extends StatefulWidget {
+  const ServerVideoCard({super.key, required this.path});
+  final String path;
+  @override
+  State<ServerVideoCard> createState() => _ServerVideoCardState();
+}
+
+class _ServerVideoCardState extends State<ServerVideoCard> {
+  String? _localPath;
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  Future<void> _fetch() async {
+    final api = currentApi;
+    if (api == null) {
+      if (mounted) setState(() => _error = '未连接服务器');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final b = await api.download(widget.path);
+      final dir = await getApplicationDocumentsDirectory();
+      final f = File('${dir.path}/received/${widget.path.split('/').last}');
+      await f.parent.create(recursive: true);
+      await f.writeAsBytes(b);
+      if (mounted) setState(() => _localPath = f.path);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_localPath != null) return VideoCard.file(filePath: _localPath!);
+    return DCard(
+      color: D.surfaceHi,
+      radius: D.rMd,
+      border: D.borderSoft,
+      pad: EdgeInsets.zero,
+      child: Container(
+        height: 120,
+        alignment: Alignment.center,
+        child: _busy
+            ? const RepaintBoundary(
+                child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child:
+                        CircularProgressIndicator(strokeWidth: 1.8, color: D.accent)))
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                ic(tb.PhotoOff.new, size: 24, color: D.muted),
+                if (_error != null) ...[
+                  const SizedBox(height: 6),
+                  Text(_error!,
+                      textDirection: TextDirection.ltr,
+                      style: txt(11.5, color: D.muted)),
+                ],
+              ]),
+      ),
     );
   }
 }
@@ -2576,7 +3597,7 @@ class _MediaCardState extends State<MediaCard> {
     await f.parent.create(recursive: true);
     await f.writeAsBytes(b);
     final r = await OpenFilex.open(f.path);
-    if (r.type != ResultType.done && mounted) setState(() => error = 'No app available to open this file');
+    if (r.type != ResultType.done && mounted) setState(() => error = '没有可打开此文件的应用程序');
   }
 
   @override
@@ -2616,7 +3637,7 @@ class _MediaCardState extends State<MediaCard> {
                       overflow: TextOverflow.ellipsis,
                       textDirection: TextDirection.ltr,
                       style: txt(13.5, weight: FontWeight.w600)),
-                  Text(error ?? (bytes == null ? 'Tap to download and open' : 'Tap to open'), textDirection: dDirOf(error ?? (bytes == null ? 'Tap to download and open' : 'Tap to open')),
+                  Text(error ?? (bytes == null ? '点击下载并打开' : '点击打开'), textDirection: dDirOf(error ?? (bytes == null ? '点击下载并打开' : '点击打开')),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: txt(11.5, color: error != null ? D.danger : D.muted)),
@@ -2698,7 +3719,7 @@ class _PageBar extends StatelessWidget {
           DIconBtn(
             icon: tb.ArrowRight.new,
             size: 40,
-            tooltip: 'Back',
+            tooltip: '返回',
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(width: 6),
@@ -2760,7 +3781,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
       if (!mounted) return;
       setState(() {
         busyId = '';
-        error = 'Could not connect to "${c.name.isEmpty ? Connections.defaultName(c.url) : c.name}": $e';
+        error = '无法连接“${c.name.isEmpty ? Connections.defaultName(c.url) : c.name}”：$e';
       });
     }
   }
@@ -2840,7 +3861,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 7),
                   child: ic(tb.CircleCheck.new, size: 19, color: D.accent),
                 ),
-              DIconBtn(icon: tb.Edit.new, size: 36, tooltip: 'Edit', onPressed: busy ? null : () => _edit(c)),
+              DIconBtn(icon: tb.Edit.new, size: 36, tooltip: '编辑', onPressed: busy ? null : () => _edit(c)),
             ]),
           ),
         ),
@@ -2869,7 +3890,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                    child: Text('Add gateway', textDirection: TextDirection.ltr, style: txt(14.5, weight: FontWeight.w600, color: D.accent))),
+                    child: Text('添加网关', textDirection: TextDirection.ltr, style: txt(14.5, weight: FontWeight.w600, color: D.accent))),
               ]),
             ),
           ),
@@ -2882,7 +3903,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
       backgroundColor: kBg,
       body: DAmbient(child: SafeArea(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const _PageBar(title: 'Gateways & connection'),
+          const _PageBar(title: '网关与连接'),
           Expanded(
             child: !loaded
                 ? const Center(child: CircularProgressIndicator(color: kPrimary))
@@ -2903,7 +3924,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                       ),
                       const SizedBox(height: 12),
                     ],
-                    const DSection('Saved gateways'),
+                    const DSection('已保存的网关'),
                     DGlass(
                       tint: G.panelTint,
           panel: true,
@@ -2929,7 +3950,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: Text(
-                        'Local works over Tailscale and remote over HTTPS without Tailscale. Switching closes the current session and opens a new connection to the selected gateway.', textDirection: TextDirection.ltr,
+                        '本地走 Tailscale，远程走 HTTPS（无需 Tailscale）。切换会关闭当前会话，并与所选网关建立新连接。', textDirection: TextDirection.ltr,
                         style: txt(11.5, color: D.faint, height: 1.5),
                       ),
                     ),
@@ -2973,9 +3994,9 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
   }
 
   String? _validate() {
-    if (url.text.trim().isEmpty) return 'Enter the server address.';
-    if (user.text.trim().isEmpty) return 'Enter the username.';
-    if (pass.text.isEmpty) return 'Enter the password.';
+    if (url.text.trim().isEmpty) return '请输入服务器地址。';
+    if (user.text.trim().isEmpty) return '请输入用户名。';
+    if (pass.text.isEmpty) return '请输入密码。';
     return null;
   }
 
@@ -3003,7 +4024,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
     try {
       await a.login();
       await a.ticket();
-      if (mounted) setState(() => okMsg = 'Connection successful — the server responds.');
+      if (mounted) setState(() => okMsg = '连接成功——服务器有响应。');
     } catch (e) {
       if (mounted) setState(() => error = '$e');
     }
@@ -3040,12 +4061,12 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
     if (c == null) return;
     final label = c.name.isEmpty ? Connections.defaultName(c.url) : c.name;
     final ok = await showDDialog<bool>(context, (x) => DDialog(
-          title: 'Delete gateway',
+          title: '删除网关',
           kind: DNoticeKind.warning,
-          body: '"$label" will be removed from this device. You can add it again at any time.',
+          body: '“$label”将从此设备移除，随时可以重新添加。',
           actions: [
-            DBtn(label: 'Cancel', kind: DBtnKind.outline, onPressed: () => Navigator.of(x).pop(false)),
-            DBtn(label: 'Delete', icon: tb.Trash.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(x).pop(true)),
+            DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(x).pop(false)),
+            DBtn(label: '删除', icon: tb.Trash.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(x).pop(true)),
           ],
         ));
     if (ok != true || !mounted) return;
@@ -3094,7 +4115,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
       backgroundColor: kBg,
       body: DAmbient(child: SafeArea(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _PageBar(title: editing ? 'Edit gateway' : 'New gateway'),
+          _PageBar(title: editing ? '编辑网关' : '新建网关'),
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
               DGlass(
@@ -3103,26 +4124,26 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
                                 tint: G.panelTint,
           panel: true,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  _efield('Name', name, tb.Tag.new, hint: 'Optional'),
+                  _efield('名称', name, tb.Tag.new, hint: '可选'),
                   const SizedBox(height: 14),
-                  _efield('Server address', url, tb.World.new),
+                  _efield('服务器地址', url, tb.World.new),
                   Padding(
                     padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
-                    child: Text('Example: 100.64.0.1:9131 or https://gateway.example.com', textDirection: TextDirection.ltr,
+                    child: Text('示例: 100.64.0.1:9131 或 https://gateway.example.com', textDirection: TextDirection.ltr,
                         style: txt(11, color: D.faint, height: 1.4)),
                   ),
                   const SizedBox(height: 12),
-                  _efield('Username', user, tb.User.new),
+                  _efield('用户名', user, tb.User.new),
                   const SizedBox(height: 14),
                   _efield(
-                    'Password',
+                    '密码',
                     pass,
                     tb.Lock.new,
                     obscureField: obscure,
                     suffix: DIconBtn(
                       icon: (obscure ? tb.Eye.new : tb.EyeOff.new),
                       size: 32,
-                      tooltip: obscure ? 'Show' : 'Hide',
+                      tooltip: obscure ? '显示' : '隐藏',
                       onPressed: () => setState(() => obscure = !obscure),
                     ),
                   ),
@@ -3162,7 +4183,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
                   Row(children: [
                     Expanded(
                       child: DBtn(
-                        label: testBusy ? 'Testing...' : 'Test connection',
+                        label: testBusy ? '测试中...' : '测试连接',
                         kind: DBtnKind.outline,
                         icon: tb.PlugConnected.new,
                         onPressed: (busy || testBusy) ? null : _test,
@@ -3171,7 +4192,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: DBtn(
-                        label: busy ? 'Saving...' : (editing ? 'Save & connect' : 'Add & connect'),
+                        label: busy ? '保存中...' : (editing ? '保存并连接' : '添加并连接'),
                         icon: tb.Check.new,
                         onPressed: (busy || testBusy) ? null : _save,
                       ),
@@ -3182,7 +4203,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
               if (editing) ...[
                 const SizedBox(height: 22),
                 DBtn(
-                  label: 'Delete gateway',
+                  label: '删除网关',
                   kind: DBtnKind.danger,
                   icon: tb.Trash.new,
                   onPressed: busy ? null : _delete,

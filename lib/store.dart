@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
 import 'bots.dart';
@@ -43,21 +45,21 @@ class PullOffer {
   final String sessionId;
 }
 
-/// English label for a lease ``surface`` value (desktop | mobile | tui | gateway ...).
+/// Lease ``surface`` 值的中文标签（desktop | mobile | tui | gateway ...），用于拉取提示等界面文案。
 String _surfaceLabel(String? surface) {
   switch ((surface ?? '').trim().toLowerCase()) {
     case 'desktop':
-      return 'desktop';
+      return '桌面';
     case 'mobile':
-      return 'phone';
+      return '手机';
     case 'tui':
     case 'cli':
-      return 'terminal';
+      return '终端';
     case 'gateway':
     case 'bot':
-      return 'bot';
+      return '机器人';
     default:
-      return 'another device';
+      return '另一台设备';
   }
 }
 
@@ -91,10 +93,14 @@ class CommandEntry {
 }
 
 class ModelOption {
-  ModelOption(this.provider, this.providerName, this.model);
+  ModelOption(this.provider, this.providerName, this.model, {this.isCustom = false});
   final String provider;
   final String providerName;
   final String model;
+
+  /// Hand-added on this phone (see [HermesStore.customModels]); server-listed
+  /// entries are false, so the picker can tag and delete custom rows.
+  final bool isCustom;
 }
 
 class Attachment {
@@ -129,6 +135,7 @@ class HermesStore extends ChangeNotifier {
     _evSub = gw.events.stream.listen(_onEvent);
     _rqSub = gw.requests.stream.listen(_onRequest);
     gw.addListener(_onLink);
+    loadCustomModels();
   }
 
   final Gateway gw;
@@ -232,14 +239,14 @@ class HermesStore extends ChangeNotifier {
                 ? s['title'] as String
                 : ((s['preview'] as String?)?.trim().isNotEmpty ?? false)
                     ? (s['preview'] as String).trim()
-                    : 'Untitled session',
+                    : '未命名会话',
             '${s['source'] ?? ''}',
             (s['started_at'] as num?)?.toDouble() ?? 0,
             (s['message_count'] as num?)?.toInt() ?? 0,
           )
       ];
     } catch (e) {
-      _flash('Could not load sessions: $e');
+      _flash('无法加载会话：$e');
     }
     loadingSessions = false;
     notifyListeners();
@@ -267,6 +274,7 @@ class HermesStore extends ChangeNotifier {
 
   Future<void> loadModels() async {
     try {
+      if (!_customModelsLoaded) await loadCustomModels();
       final r = await gw.call('model.options', {if (sid != null) 'session_id': sid});
       currentModel = '${r['model'] ?? ''}';
       currentProvider = '${r['provider'] ?? ''}';
@@ -277,11 +285,95 @@ class HermesStore extends ChangeNotifier {
           out.add(ModelOption('${p['slug']}', '${p['name'] ?? p['slug']}', '$m'));
         }
       }
-      models = out;
-      notifyListeners();
+      _serverModels = out;
+      _applyModels();
     } catch (e) {
-      _flash('Could not load models: $e');
+      _flash('无法加载模型：$e');
     }
+  }
+
+  // --- Custom models (added from the phone) ---------------------------------
+  //
+  // A model the gateway does not list (a new provider, an alias, or a name the
+  // picker cache has not picked up yet) can be added by hand in the model
+  // sheet. Entries live in secure storage on this device only and are merged
+  // into the picker list under the server-provided ones.
+  static const _customModelsStore = FlutterSecureStorage();
+  static const _customModelsKey = 'custom_models';
+  List<ModelOption> customModels = [];
+  List<ModelOption> _serverModels = [];
+  bool _customModelsLoaded = false;
+  bool _disposed = false;
+
+  Future<void> loadCustomModels() async {
+    if (_customModelsLoaded) return;
+    _customModelsLoaded = true;
+    try {
+      final raw = await _customModelsStore.read(key: _customModelsKey);
+      if (raw == null || raw.isEmpty) return;
+      final parsed = jsonDecode(raw);
+      if (parsed is! List) return;
+      customModels = [
+        for (final e in parsed)
+          if (e is Map)
+            ModelOption('${e['provider'] ?? ''}', '${e['providerName'] ?? e['provider'] ?? ''}',
+                '${e['model'] ?? ''}',
+                isCustom: true),
+      ]..removeWhere((m) => m.provider.isEmpty || m.model.isEmpty);
+      _applyModels();
+    } catch (_) {}
+  }
+
+  Future<void> _persistCustomModels() async {
+    try {
+      await _customModelsStore.write(
+          key: _customModelsKey,
+          value: jsonEncode([
+            for (final m in customModels)
+              {'provider': m.provider, 'providerName': m.providerName, 'model': m.model}
+          ]));
+    } catch (_) {}
+  }
+
+  void _applyModels() {
+    if (_disposed) return;
+    models = [
+      ..._serverModels,
+      for (final c in customModels)
+        if (!_serverModels.any((s) => s.provider == c.provider && s.model == c.model)) c,
+    ];
+    notifyListeners();
+  }
+
+  /// Add a hand-entered model. Returns false (with a flash) when the entry is
+  /// empty or already listed.
+  Future<bool> addCustomModel(String provider, String model) async {
+    final p = provider.trim();
+    final m = model.trim();
+    if (p.isEmpty || m.isEmpty) {
+      _flash('请填写服务商和模型名。');
+      return false;
+    }
+    if (_serverModels.any((s) => s.provider == p && s.model == m) ||
+        customModels.any((c) => c.provider == p && c.model == m)) {
+      _flash('该模型已在列表中。');
+      return false;
+    }
+    await loadCustomModels();
+    final providerName =
+        _serverModels.where((s) => s.provider == p).firstOrNull?.providerName ?? p;
+    customModels.add(ModelOption(p, providerName, m, isCustom: true));
+    await _persistCustomModels();
+    _applyModels();
+    _flash('已添加自定义模型：$m');
+    return true;
+  }
+
+  Future<void> removeCustomModel(String provider, String model) async {
+    customModels.removeWhere((c) => c.provider == provider && c.model == model);
+    await _persistCustomModels();
+    _applyModels();
+    _flash('已删除自定义模型：$model');
   }
 
   void _applyInfo(Map<String, dynamic>? i) {
@@ -367,7 +459,7 @@ class HermesStore extends ChangeNotifier {
         }
       }
     } catch (e) {
-      botsError = 'Could not load bots: $e';
+      botsError = '无法加载机器人：$e';
     }
     loadingBots = false;
     notifyListeners();
@@ -388,7 +480,7 @@ class HermesStore extends ChangeNotifier {
       }
       await openSession(SessionRow(chat.openedId, bot.title, 'bot', 0, 0, profile: bot.name == 'default' ? null : bot.name));
     } catch (e) {
-      _flash("Could not open ${bot.title}'s Bot Chat: ${e is StateError ? e.message : e}");
+      _flash("无法打开 ${bot.title} 的 Bot Chat：${e is StateError ? e.message : e}");
     }
     openingBot = null;
     notifyListeners();
@@ -458,7 +550,7 @@ class HermesStore extends ChangeNotifier {
         ..addAll(next);
       _applyInfo((r['info'] as Map?)?.cast<String, dynamic>());
       running = isRunning;
-      statusText = isRunning ? (statusText.isEmpty ? 'Working...' : statusText) : '';
+      statusText = isRunning ? (statusText.isEmpty ? '工作中...' : statusText) : '';
       _lastEventAt = clock();
       _idleStreak = 0;
       _busyStreak = 0;
@@ -475,7 +567,7 @@ class HermesStore extends ChangeNotifier {
       loadCatalog();
       unawaited(refreshBackground());
     } catch (e) {
-      if (gen == _openGen) _flash('Could not open the session: $e');
+      if (gen == _openGen) _flash('无法打开会话：$e');
     } finally {
       if (gen == _openGen) {
         opening = false;
@@ -495,7 +587,7 @@ class HermesStore extends ChangeNotifier {
     items.clear();
     pending = null;
     running = false;
-    title = 'New session';
+    title = '新建会话';
     notifyListeners();
     try {
       final r = await gw.call('session.create', {'source': 'mobile'});
@@ -504,7 +596,7 @@ class HermesStore extends ChangeNotifier {
       _applyInfo((r['info'] as Map?)?.cast<String, dynamic>());
       unawaited(refreshBackground());
     } catch (e) {
-      _flash('Could not create a session: $e');
+      _flash('无法创建会话：$e');
     }
     opening = false;
     notifyListeners();
@@ -527,11 +619,11 @@ class HermesStore extends ChangeNotifier {
     if (submitting || sessionId == null || (text.isEmpty && attachments.isEmpty)) return false;
     final selected = List<Attachment>.of(attachments);
     if (selected.any((a) => a.uploading)) {
-      _flash('Wait for the attachments to finish uploading');
+      _flash('等待附件上传完成');
       return false;
     }
     if (selected.any((a) => a.sessionId != sessionId)) {
-      _flash('These attachments belong to another session; remove them and attach again here');
+      _flash('这些附件属于另一个会话;请移除后在这里重新添加');
       return false;
     }
     submitting = true;
@@ -546,7 +638,7 @@ class HermesStore extends ChangeNotifier {
       if (queue) {
         queued.add(QueuedTurn(sessionId, text, selected));
         accepted = true;
-        _flash('Queued: it will be sent after the current turn finishes');
+        _flash('已排队:将在当前轮次结束后发送');
       } else {
         accepted = await _deliver(sessionId, text, selected, steer: steer);
       }
@@ -570,15 +662,15 @@ class HermesStore extends ChangeNotifier {
     items.add(item);
     if (!steer) {
       running = true;
-      statusText = 'Thinking...';
+      statusText = '思考中...';
       _submittedAt = clock();
     }
     notifyListeners();
     try {
       final result = await gw.call(steer ? 'session.steer' : 'prompt.submit',
           {'session_id': sessionId, 'text': payload});
-      if (steer && (result is! Map || result['status'] != 'queued')) throw 'The steer was not accepted';
-      if (steer && sid == sessionId) _flash('Steered');
+      if (steer && (result is! Map || result['status'] != 'queued')) throw '指引未被接受';
+      if (steer && sid == sessionId) _flash('已指引');
       return true;
     } catch (e) {
       items.remove(item);
@@ -593,7 +685,7 @@ class HermesStore extends ChangeNotifier {
           pendingPull = PullOffer(text, sessionId);
           notifyListeners();
         } else {
-          _flash(steer ? 'Could not steer: $e' : 'Could not send: $e');
+          _flash(steer ? '无法指引：$e' : '无法发送：$e');
         }
       }
       return false;
@@ -613,22 +705,22 @@ class HermesStore extends ChangeNotifier {
       pendingPull = null;
       pulling = false;
       notifyListeners();
-      _flash(surface.isEmpty ? 'Session pulled to the phone' : 'Session pulled from ${_surfaceLabel(surface)} to the phone');
+      _flash(surface.isEmpty ? '会话已拉取到手机' : '会话已从 ${_surfaceLabel(surface)} 拉取到手机');
       if (sid == offer.sessionId && !running) await _sendDraft(offer.text, steer: false);
     } on RpcError catch (e) {
       pulling = false;
       final holder = e.data is Map ? (e.data as Map)['holder_surface'] as String? : null;
       pullError = switch (e.reason) {
         'TAKEOVER_BUSY' =>
-          'The session is running on ${_surfaceLabel(holder)} and its turn has not finished; stop the turn there, then try pulling again.',
-        'TAKEOVER_RACED' => 'The session started a new turn on the other device; wait a moment and try again.',
-        'SESSION_CAP' => 'The session cannot be pulled now: the concurrent session limit was reached.',
-        _ => 'Could not pull the session: $e',
+          '该会话正在${_surfaceLabel(holder)}上运行，本轮尚未结束；请先在那边停止本轮，再尝试拉取。',
+        'TAKEOVER_RACED' => '会话已在另一台设备开始新一轮,请稍后再试。',
+        'SESSION_CAP' => '当前无法拉取会话:已达到并发会话上限。',
+        _ => '无法拉取会话：$e',
       };
       notifyListeners();
     } catch (e) {
       pulling = false;
-      pullError = 'Could not pull the session: $e';
+      pullError = '无法拉取会话：$e';
       notifyListeners();
     }
   }
@@ -653,7 +745,7 @@ class HermesStore extends ChangeNotifier {
       try {
         r = await gw.call('command.dispatch', {'session_id': sid, 'name': name, 'arg': arg}) as Map?;
       } catch (e) {
-        items.add(ChatItem.notice('Could not run /$name: $e'));
+        items.add(ChatItem.notice('无法运行 /$name：$e'));
         notifyListeners();
         return;
       }
@@ -699,7 +791,7 @@ class HermesStore extends ChangeNotifier {
       var r = await gw.call('config.set', params);
       if (sid != target) return false;
       if (r is Map && r['confirm_required'] == true) {
-        final message = '${r['confirm_message'] ?? r['warning'] ?? 'Changing the model requires confirmation.'}';
+        final message = '${r['confirm_message'] ?? r['warning'] ?? '更换模型需要确认。'}';
         if (confirm == null) {
           _flash(message);
           return false;
@@ -709,7 +801,7 @@ class HermesStore extends ChangeNotifier {
         r = await gw.call('config.set', {...params, 'confirm_expensive_model': true});
         if (sid != target) return false;
         if (r is Map && r['confirm_required'] == true) {
-          _flash('The server did not accept the confirmation. The model was not changed.');
+          _flash('服务器未接受确认,模型未变更。');
           return false;
         }
       }
@@ -726,7 +818,7 @@ class HermesStore extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
-      _flash('Could not change: $e');
+      _flash('无法更改：$e');
       return false;
     }
   }
@@ -793,14 +885,14 @@ class HermesStore extends ChangeNotifier {
         'data_url': 'data:${_mimeOf(ext)};base64,${base64Encode(a.bytes)}',
         'name': a.name,
       }, const Duration(seconds: 120));
-      if (r is! Map || r['attached'] == false) throw 'The file was rejected';
+      if (r is! Map || r['attached'] == false) throw '文件被拒绝';
       a.path = '${r['path'] ?? ''}';
-      if (a.path.isEmpty) throw 'The server did not return the file path';
+      if (a.path.isEmpty) throw '服务器没有返回文件路径';
       a.ref = '@${a.isImage ? 'image' : 'file'}:${_quoteRef(a.path)}';
       a.bytes = const [];
     } catch (e) {
       a.error = '$e';
-      _flash('Could not attach ${a.name}: $e — resend to retry');
+      _flash('无法添加附件 ${a.name}：$e——重新发送可重试');
     } finally {
       a.uploading = false;
       notifyListeners();
@@ -819,9 +911,9 @@ class HermesStore extends ChangeNotifier {
     if (id == null) return;
     try {
       await gw.call('session.close', {'session_id': id});
-      _flash('The session was closed on the phone and can now be opened from the desktop');
+      _flash('会话已在手机端关闭,现在可以从桌面打开');
     } catch (e) {
-      _flash('Could not close the session: $e');
+      _flash('无法关闭会话：$e');
       return;
     }
     if (storedId != null) _views.remove(storedId);
@@ -834,6 +926,104 @@ class HermesStore extends ChangeNotifier {
     running = false;
     refreshActive();
     notifyListeners();
+  }
+
+  /// Drawer housekeeping (rename / archive / delete) over the serve's REST
+  /// session routes — the same authoritative PATCH/DELETE the desktop web
+  /// sidebar speaks. The WS `session.mutate` verb never reaches a serve-backed
+  /// phone link (its in-process dispatch answers -32601 unknown method), and
+  /// the REST path carries the native-transport grant cold rows (phone-created,
+  /// no local lineage) need for a metadata write. One retry refreshes the
+  /// revision fence when a racing write moved it between snapshot and commit.
+  Future<void> mutateSession(String id, String operation, Map<String, dynamic> payload) async {
+    String rid() => 'm${DateTime.now().microsecondsSinceEpoch}${Random().nextInt(0x7fffffff)}';
+    Future<void> attempt() async {
+      final snap = await gw.api.mutationSnapshot(id);
+      final rev = snap['runtime_revision'] is int ? snap['runtime_revision'] as int : 0;
+      final gen = snap['runtime_generation'] is int ? snap['runtime_generation'] as int : null;
+      switch (operation) {
+        case 'rename':
+          await gw.api.mutateSessionRest(id, requestId: rid(), expectedRevision: rev,
+              title: payload['title'] as String?);
+        case 'archive':
+          await gw.api.mutateSessionRest(id, requestId: rid(), expectedRevision: rev,
+              archived: payload['archived'] as bool?);
+        case 'delete':
+          await gw.api.deleteSessionRest(id, requestId: rid(), expectedRevision: rev,
+              expectedGeneration: gen);
+        default:
+          throw '未支持的操作 $operation';
+      }
+    }
+    try {
+      await attempt();
+    } catch (_) {
+      await attempt();
+    }
+  }
+
+  /// Rename a stored conversation from the drawer.
+  Future<bool> renameSession(String id, String newTitle) async {
+    try {
+      await mutateSession(id, 'rename', {'title': newTitle});
+    } catch (e) {
+      _flash('无法重命名：$e');
+      return false;
+    }
+    sessions = [
+      for (final s in sessions)
+        if (s.id == id)
+          SessionRow(s.id, newTitle, s.source, s.startedAt, s.count, profile: s.profile)
+        else
+          s
+    ];
+    if (storedId == id) {
+      final v = _views[id];
+      if (v != null) _views[id] = _SessionView(v.sid, newTitle, v.items, v.running, v.statusText);
+      title = newTitle;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Archive from the drawer: the row drops out of the live picker feed and
+  /// stays in the server's stored history.
+  Future<bool> archiveSession(String id, bool archived) async {
+    try {
+      await mutateSession(id, 'archive', {'archived': archived});
+    } catch (e) {
+      _flash('无法归档：$e');
+      return false;
+    }
+    sessions.removeWhere((s) => s.id == id);
+    active.removeWhere((a) => a.id == id || a.key == id);
+    notifyListeners();
+    return true;
+  }
+
+  /// Delete a stored conversation from the drawer (retires it on the gateway).
+  Future<bool> deleteSession(String id) async {
+    try {
+      await mutateSession(id, 'delete', {});
+    } catch (e) {
+      _flash('无法删除：$e');
+      return false;
+    }
+    sessions.removeWhere((s) => s.id == id);
+    active.removeWhere((a) => a.id == id || a.key == id);
+    _views.remove(id);
+    if (storedId == id) {
+      // The conversation is gone server-side: back out of the open chat instead
+      // of leaving a dead transcript behind.
+      storedId = null;
+      sid = null;
+      items.clear();
+      pending = null;
+      running = false;
+      title = '新建会话';
+    }
+    notifyListeners();
+    return true;
   }
 
   Future<void> interrupt() async {
@@ -853,15 +1043,15 @@ class HermesStore extends ChangeNotifier {
     final method = '${msg['method']}';
     final params = Map<String, dynamic>.from(msg['params'] as Map? ?? {});
     if (method != 'approval' && method != 'clarify') {
-      gw.respondError(msg['id'] as Object, 'Not supported in the mobile app');
+      gw.respondError(msg['id'] as Object, '手机 App 不支持此操作');
       return;
     }
     if (params['session_id'] != null && params['session_id'] != sid) return;
     pending = PendingRequest(msg['id'] as Object, method, params);
     H.attention();
     Notify.i.ask(
-      title: title.isEmpty ? 'Session' : title,
-      body: method.contains('approval') ? 'Needs your approval to run a command' : 'Has a question waiting for your answer',
+      title: title.isEmpty ? '会话' : title,
+      body: method.contains('approval') ? '需要你批准运行命令' : '有一个问题在等你的回答',
       session: storedId,
     );
     notifyListeners();
@@ -942,7 +1132,7 @@ class HermesStore extends ChangeNotifier {
 
   void _appendOutput(String processId, String chunk) {
     if (processId.isEmpty || chunk.isEmpty || _dismissed.contains(processId)) return;
-    final row = _bgUpsert(processId, 'process', 'Background process');
+    final row = _bgUpsert(processId, 'process', '后台进程');
     row.state = BackgroundState.running;
     _linger.remove(processId)?.cancel();
     row.detail = '${row.detail}$chunk';
@@ -1005,7 +1195,7 @@ class HermesStore extends ChangeNotifier {
       final id = '${s['subagent_id'] ?? ''}';
       if (id.isEmpty || _dismissed.contains(id)) continue;
       final goal = '${s['goal'] ?? ''}'.trim();
-      final row = _bgUpsert(id, 'subagent', goal.isEmpty ? 'Subtask' : goal);
+      final row = _bgUpsert(id, 'subagent', goal.isEmpty ? '子任务' : goal);
       if (goal.isNotEmpty) row.title = goal;
       final model = '${s['model'] ?? ''}';
       if (model.isNotEmpty) row.model = model;
@@ -1021,7 +1211,7 @@ class HermesStore extends ChangeNotifier {
   void _onSubagentEvent(String type, Map<String, dynamic> p) {
     final id = '${p['subagent_id'] ?? p['delegation_id'] ?? 'sub-${p['task_index'] ?? 0}'}';
     final goal = '${p['goal'] ?? ''}'.trim();
-    final row = _bgUpsert(id, 'subagent', goal.isEmpty ? 'Subtask' : goal);
+    final row = _bgUpsert(id, 'subagent', goal.isEmpty ? '子任务' : goal);
     if (goal.isNotEmpty) row.title = goal;
     final model = '${p['model'] ?? ''}';
     if (model.isNotEmpty) row.model = model;
@@ -1052,7 +1242,7 @@ class HermesStore extends ChangeNotifier {
         if (subagent) 'subagent_id': id else 'process_id': id,
       });
     } catch (e) {
-      _flash(subagent ? 'Could not stop the subtask: $e' : 'Could not stop the process: $e');
+      _flash(subagent ? '无法停止子任务：$e' : '无法停止进程：$e');
       return;
     }
     dismissBackground(id);
@@ -1094,7 +1284,7 @@ class HermesStore extends ChangeNotifier {
       if (now.difference(_turnEndedAt) > const Duration(seconds: 8) && ++_busyStreak >= 2) {
         _busyStreak = 0;
         running = true;
-        if (statusText.isEmpty) statusText = 'Working...';
+        if (statusText.isEmpty) statusText = '工作中...';
       }
     } else if (idle && running) {
       _busyStreak = 0;
@@ -1172,7 +1362,7 @@ class HermesStore extends ChangeNotifier {
       case 'background.complete':
         final id = '${payload['task_id'] ?? ''}';
         if (id.isNotEmpty) {
-          final row = _bgUpsert(id, 'agent', 'Background task');
+          final row = _bgUpsert(id, 'agent', '后台任务');
           row.state = BackgroundState.done;
           final text = '${payload['text'] ?? ''}'.trim();
           if (text.isNotEmpty) row.detail = text;
@@ -1180,7 +1370,7 @@ class HermesStore extends ChangeNotifier {
         }
       case 'message.start':
         running = true;
-        statusText = 'Thinking...';
+        statusText = '思考中...';
         items.add(ChatItem.assistant(''));
       case 'thinking.delta':
         // Spinner rewrites ("(◔_◔) ruminating...") and provider-wait notices,
@@ -1191,7 +1381,7 @@ class HermesStore extends ChangeNotifier {
         if (t.isNotEmpty) statusText = t;
       case 'reasoning.delta':
         running = true;
-        statusText = 'Thinking...';
+        statusText = '思考中...';
         final t = '${payload['text'] ?? ''}';
         final last = items.isNotEmpty ? items.last : null;
         if (last != null && last.kind == 'thinking' && !last.done) {
@@ -1217,7 +1407,7 @@ class HermesStore extends ChangeNotifier {
         }
       case 'message.delta':
         _closeThinking();
-        statusText = 'Writing the reply...';
+        statusText = '正在写回复...';
         final t = '${payload['text'] ?? ''}';
         final target = _streamTarget();
         if (target == null) {
@@ -1242,12 +1432,12 @@ class HermesStore extends ChangeNotifier {
         if (queued.isEmpty) {
           H.success();
           final last = items.lastWhere((i) => i.kind == 'assistant', orElse: () => ChatItem.assistant(''));
-          Notify.i.done(title: title.isEmpty ? 'Session' : title, body: last.text, session: storedId);
+          Notify.i.done(title: title.isEmpty ? '会话' : title, body: last.text, session: storedId);
         }
         _drainQueue();
       case 'tool.start':
         _closeThinking();
-        statusText = 'Running ${payload['name'] ?? 'tool'}...';
+        statusText = '正在运行 ${payload['name'] ?? '工具'}…';
         final ctx = '${payload['context'] ?? payload['preview'] ?? ''}';
         final target = _streamTarget();
         if (target != null && target.text.trim().isEmpty) items.removeLast();
@@ -1280,7 +1470,7 @@ class HermesStore extends ChangeNotifier {
           running = false;
           statusText = '';
           items.add(ChatItem.notice(
-              'This session was pulled to ${_surfaceLabel('${payload['by'] ?? ''}')}; to continue from the phone, pull it again when you send.'));
+              '该会话已被拉取到${_surfaceLabel('${payload['by'] ?? ''}')}；要从手机继续，请在发送时再次拉取。'));
         } else {
           return;
         }
@@ -1292,7 +1482,7 @@ class HermesStore extends ChangeNotifier {
         final msg = '${payload['message'] ?? 'Error'}';
         items.add(ChatItem.notice(msg));
         H.error();
-        Notify.i.done(title: title.isEmpty ? 'Session' : title, body: msg, session: storedId, failed: true);
+        Notify.i.done(title: title.isEmpty ? '会话' : title, body: msg, session: storedId, failed: true);
       default:
         return;
     }
@@ -1331,6 +1521,7 @@ class HermesStore extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _activeTimer?.cancel();
     _botsTimer?.cancel();
     _bgTimer?.cancel();
@@ -1355,7 +1546,7 @@ String _quoteRef(String path) {
   for (final quote in ['`', '"', "'"]) {
     if (!path.contains(quote)) return '$quote$path$quote';
   }
-  throw 'The file name contains unsupported quotation marks';
+  throw '文件名包含不支持的引号';
 }
 
 String _mimeOf(String ext) => switch (ext) {

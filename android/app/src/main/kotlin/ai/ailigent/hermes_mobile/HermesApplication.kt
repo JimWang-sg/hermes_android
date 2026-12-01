@@ -36,7 +36,7 @@ class HermesApplication : Application() {
                         result.success(null)
                     }
                     "update" -> {
-                        GatewayService.update(call.argument<String>("status") ?: "متصل")
+                        GatewayService.update(call.argument<String>("status") ?: "已连接")
                         result.success(null)
                     }
                     "stop" -> {

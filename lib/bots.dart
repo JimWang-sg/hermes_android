@@ -9,6 +9,9 @@ import 'design.dart';
 /// `hermes-bots` plugin (data.ts, canonical-chat.ts, avatar.tsx).
 
 /// The one canonical title: (profile, "Bot Chat") IS a bot's forever-chat.
+/// Server-side identity key — do NOT localize: the desktop plugin and the
+/// server use exactly "Bot Chat". Localizing it forks the bot's forever chat
+/// (lookup, match and create all key on this string).
 const kBotChatTitle = 'Bot Chat';
 
 /// One `profiles.list` row reduced to what the Bot View shows.
@@ -140,10 +143,10 @@ String botAge(double ts, {DateTime? now}) {
   if (ts <= 0) return '';
   final n = (now ?? DateTime.now()).millisecondsSinceEpoch / 1000;
   final d = math.max(0, n - ts);
-  if (d < 60) return 'now';
-  if (d < 3600) return '${d ~/ 60}m';
-  if (d < 86400) return '${d ~/ 3600}h';
-  return '${d ~/ 86400}d';
+  if (d < 60) return '刚刚';
+  if (d < 3600) return '${d ~/ 60}分钟前';
+  if (d < 86400) return '${d ~/ 3600}小时前';
+  return '${d ~/ 86400}天前';
 }
 
 // ── running / idle ─────────────────────────────────────────────────────────
@@ -203,7 +206,7 @@ Future<CanonicalChat?> findCanonicalChat(BotRpc rpc, BotInfo bot) async {
       'include_hidden': true,
     });
   } catch (e) {
-    throw StateError("Could not check ${bot.title}'s Bot Chat registry ($e) — not starting a new chat");
+    throw StateError("无法检查 ${bot.title} 的 Bot Chat 注册 ($e)——不会新建对话");
   }
   final rows = res is Map && res['sessions'] is List ? res['sessions'] as List : const [];
   for (final r in rows) {
@@ -214,7 +217,7 @@ Future<CanonicalChat?> findCanonicalChat(BotRpc rpc, BotInfo bot) async {
     }
   }
   if (bot.canonicalId != null) {
-    throw StateError("Could not confirm ${bot.title}'s Bot Chat registry — not starting a new chat");
+    throw StateError("无法确认 ${bot.title} 的 Bot Chat 注册——不会新建对话");
   }
   return null;
 }
@@ -233,7 +236,7 @@ Future<CanonicalChat> resolveCanonicalChat(BotRpc rpc, BotInfo bot) async {
   });
   final stored = res is Map ? '${res['stored_session_id'] ?? ''}' : '';
   final runtime = res is Map ? '${res['session_id'] ?? ''}' : '';
-  if (stored.isEmpty) throw StateError('The server did not create a chat for ${bot.title}');
+  if (stored.isEmpty) throw StateError('服务器未为 ${bot.title} 创建对话');
   if (runtime.isNotEmpty) {
     try {
       await rpc('session.title', {'session_id': runtime, 'title': kBotChatTitle});
@@ -339,7 +342,7 @@ class BotFacePainter extends CustomPainter {
   bool shouldRepaint(BotFacePainter old) => old.shape != shape || old.color != color;
 }
 
-/// "Working…" (breathing accent dot) or "Idle" (grey dot).
+/// "工作中…" (breathing accent dot) or "Idle" (grey dot).
 class BotStatus extends StatefulWidget {
   const BotStatus({super.key, required this.working});
   final bool working;
@@ -378,7 +381,7 @@ class _BotStatusState extends State<BotStatus> with SingleTickerProviderStateMix
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         w ? FadeTransition(opacity: Tween(begin: 0.3, end: 1.0).animate(_c), child: dot) : dot,
         const SizedBox(width: 5),
-        Text(w ? 'Working…' : 'Idle',
+        Text(w ? '工作中…' : '空闲',
             key: ValueKey(w ? 'bot-working' : 'bot-idle'),
             style: txt(11.5, color: w ? D.accent : D.faint, weight: w ? FontWeight.w600 : FontWeight.w400, height: 1.3)),
       ]),
@@ -435,7 +438,7 @@ class BotRowTile extends StatelessWidget {
                       ],
                     ]),
                     const SizedBox(height: 2),
-                    Text(preview.isEmpty ? 'No messages yet' : preview,
+                    Text(preview.isEmpty ? '暂无消息' : preview,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.left,

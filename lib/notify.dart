@@ -15,8 +15,8 @@ class Notify with WidgetsBindingObserver {
 
   static const _done = AndroidNotificationDetails(
     'agent_done',
-    'Task completion',
-    channelDescription: 'Alert when the agent finishes a task while the app is in the background',
+    '任务完成',
+    channelDescription: '当应用在后台时,任务完成会提醒你',
     importance: Importance.high,
     priority: Priority.high,
     color: Color(0xFFD97757),
@@ -25,8 +25,8 @@ class Notify with WidgetsBindingObserver {
   );
   static const _ask = AndroidNotificationDetails(
     'agent_ask',
-    'Approval requests',
-    channelDescription: 'Alert when the agent needs your approval or an answer',
+    '审批请求',
+    channelDescription: '当助手需要你批准或回答时提醒你',
     importance: Importance.max,
     priority: Priority.max,
     color: Color(0xFFD97757),
@@ -61,8 +61,8 @@ class Notify with WidgetsBindingObserver {
     final short = text.length > 180 ? '${text.substring(0, 180)}...' : text;
     await _p.show(
       (session ?? 'x').hashCode & 0x7fffffff,
-      failed ? 'Hermes stopped: $title' : 'Hermes finished: $title',
-      short.isEmpty ? 'Task completed' : short,
+      failed ? 'Hermes 已停止: $title' : 'Hermes 已完成: $title',
+      short.isEmpty ? '任务已完成' : short,
       NotificationDetails(
         android: AndroidNotificationDetails(
           _done.channelId,
@@ -71,7 +71,7 @@ class Notify with WidgetsBindingObserver {
           importance: _done.importance,
           priority: _done.priority,
           color: _done.color,
-          styleInformation: BigTextStyleInformation(short.isEmpty ? 'Task completed' : short),
+          styleInformation: BigTextStyleInformation(short.isEmpty ? '任务已完成' : short),
         ),
       ),
       payload: session,
@@ -82,7 +82,7 @@ class Notify with WidgetsBindingObserver {
     if (!_ready || !background) return;
     await _p.show(
       ((session ?? 'x').hashCode + 1) & 0x7fffffff,
-      'Hermes is waiting for you: $title',
+      'Hermes 等待您的确认: $title',
       body,
       const NotificationDetails(android: _ask),
       payload: session,
