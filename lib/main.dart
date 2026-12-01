@@ -1405,6 +1405,12 @@ class _MessageTileState extends State<MessageTile> {
             Padding(padding: const EdgeInsets.only(top: 8), child: MediaCard(path: path)),
           if (body.isNotEmpty && it.done)
             DActionRow(textDirection: _dirOf(body), actions: [
+              // Text-span taps under SelectionArea are unreliable on some
+              // devices, so every APK link also gets a real button here.
+              for (final u in apkAttachmentUrls(body))
+                (tb.Download.new,
+                    u.pathSegments.isNotEmpty ? u.pathSegments.last : '下载安装包',
+                    () => openChatLink(context, u.toString())),
               (tb.Copy.new, '复制', () => _copy(body)),
             ]),
         ]);
@@ -2178,6 +2184,24 @@ class _RenameSessionDialogState extends State<_RenameSessionDialog> {
       ),
     );
   }
+}
+
+/// Every APK file URL in a message body, in order, deduplicated — the
+/// message's action row renders one Download button per entry.
+List<Uri> apkAttachmentUrls(String body) {
+  const trailing = '.,;:!?。，、；：！？）】」』》)]}>';
+  final urls = <Uri>[];
+  for (final m in RegExp(r'https?://[^\s<>()\[\]{}"]+').allMatches(body)) {
+    var raw = m[0]!;
+    while (raw.isNotEmpty && trailing.contains(raw[raw.length - 1])) {
+      raw = raw.substring(0, raw.length - 1);
+    }
+    final u = Uri.tryParse(raw);
+    if (u == null || !u.path.toLowerCase().endsWith('.apk')) continue;
+    if (urls.any((x) => x.toString() == u.toString())) continue;
+    urls.add(u);
+  }
+  return urls;
 }
 
 /// A chat link tap: APK files download in-app and hand straight to the

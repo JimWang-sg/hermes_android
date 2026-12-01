@@ -1,5 +1,5 @@
 /// Release identity, kept in lockstep with pubspec.yaml's `version:` line.
 /// The About page shows these and compares them against the update
 /// manifest's versionCode (never trust a version string comparison).
-const String kAppVersion = '1.4.8';
-const int kAppBuild = 15;
+const String kAppVersion = '1.4.9';
+const int kAppBuild = 16;
