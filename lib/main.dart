@@ -2249,22 +2249,31 @@ String? _flatUrlOf(String code) {
 }
 
 /// Every APK file URL in a message body, in order, deduplicated — the
-/// message's action row renders one Download button per entry. Whitespace is
-/// stripped before scanning because agents wrap long URLs in code spans that
-/// soft-wrap across lines, splitting the URL in the source text.
+/// message's action row renders one Download button per entry. Scans both
+/// line-by-line (backticked URLs stay isolated per line) and the
+/// whitespace/backtick-stripped whole body (URLs soft-wrapped across lines
+/// inside a fence rejoin), keeping only matches that really end in `.apk`.
 List<Uri> apkAttachmentUrls(String body) {
   const trailing = '.,;:!?。，、；：！？）】」』》)]}>';
-  final flat = body.replaceAll(RegExp(r'\s+'), '');
+  const stopAt = r'[^\s<>()\[\]{}"•，。；：！？（）【】「」『』》]+';
   final urls = <Uri>[];
-  for (final m in RegExp(r'https?://[^\s<>()\[\]{}"]+').allMatches(flat)) {
-    var raw = m[0]!;
-    while (raw.isNotEmpty && trailing.contains(raw[raw.length - 1])) {
-      raw = raw.substring(0, raw.length - 1);
+  void scan(String text) {
+    for (final m in RegExp('https?://$stopAt').allMatches(text)) {
+      var raw = m[0]!;
+      while (raw.isNotEmpty && trailing.contains(raw[raw.length - 1])) {
+        raw = raw.substring(0, raw.length - 1);
+      }
+      final u = Uri.tryParse(raw);
+      if (u == null || u.host.isEmpty) continue;
+      if (!u.path.toLowerCase().endsWith('.apk')) continue;
+      if (urls.any((x) => x.toString() == u.toString())) continue;
+      urls.add(u);
     }
-    final u = Uri.tryParse(raw);
-    if (u == null || !u.path.toLowerCase().endsWith('.apk')) continue;
-    if (urls.any((x) => x.toString() == u.toString())) continue;
-    urls.add(u);
+  }
+
+  scan(body.replaceAll(RegExp(r'[\s`]'), ''));
+  for (final line in body.split('\n')) {
+    scan(line.replaceAll(RegExp(r'[\s`]'), ''));
   }
   return urls;
 }

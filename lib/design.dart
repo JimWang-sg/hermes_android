@@ -240,7 +240,19 @@ String linkifyBareUrls(String text) {
   var i = 0;
   for (final m in codeRe.allMatches(text)) {
     out.write(_linkifyProse(text.substring(i, m.start)));
-    out.write(m[0]);
+    // A code span holding exactly one bare URL is a download link the
+    // agents habitually wrap in backticks — turn it into a real link so it
+    // taps through to the in-app downloader. Multi-line or fenced blocks
+    // (which may hold several URLs) stay code.
+    final span = m[0]!;
+    final inner = span.startsWith('```') ? '' : span.replaceAll('`', '').trim();
+    if (inner.isNotEmpty &&
+        inner.startsWith('http') &&
+        !inner.contains(RegExp(r'[\s()\[\]]'))) {
+      out.write('[$inner]($inner)');
+    } else {
+      out.write(span);
+    }
     i = m.end;
   }
   out.write(_linkifyProse(text.substring(i)));
