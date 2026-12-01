@@ -2195,12 +2195,12 @@ class _AboutDialogState extends State<_AboutDialog> {
   String? note;
   String? error;
   /// The offered update: [version, code, downloadUrl] parsed from the latest
-  /// GitHub release (tag `v1.4.6+13`), with the LAN file server as fallback.
+  /// GitHub release (tag `v1.4.6+13`).
   Map<String, dynamic>? manifest;
   double? progress;
   bool busy = false;
 
-  Future<Map<String, dynamic>?> _fetchGitHub() async {
+  Future<Map<String, dynamic>> _fetchGitHub() async {
     final r = await http
         .get(Uri.parse('https://api.github.com/repos/$_repo/releases/latest'),
             headers: {'User-Agent': 'hermes-mobile', 'Accept': 'application/vnd.github+json'})
@@ -2223,24 +2223,6 @@ class _AboutDialogState extends State<_AboutDialog> {
     };
   }
 
-  /// The LAN file server rides on the gateway host, port 8765 (serves
-  /// version.json beside the APK when GitHub is unreachable).
-  Future<Map<String, dynamic>?> _fetchLan() async {
-    final host = Uri.parse(widget.baseUrl).host;
-    final r = await http
-        .get(Uri.parse('http://$host:8765/version.json'))
-        .timeout(const Duration(seconds: 8));
-    if (r.statusCode != 200) throw '更新服务无响应（代码 ${r.statusCode}）';
-    final m = Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
-    return {
-      'version': m['version'],
-      'versionCode': m['versionCode'] is int ? m['versionCode'] as int : 0,
-      'url': 'http://$host:8765/${m['apk']}',
-      'name': m['apk'],
-      'notes': m['notes'] is String ? m['notes'] as String : '',
-    };
-  }
-
   Future<void> _check() async {
     if (busy) return;
     setState(() {
@@ -2251,8 +2233,7 @@ class _AboutDialogState extends State<_AboutDialog> {
       progress = null;
     });
     try {
-      final m = (await _fetchGitHub()) ?? await _fetchLan();
-      if (m == null) throw '没有可用的更新源';
+      final m = await _fetchGitHub();
       final code = m['versionCode'] as int;
       if (code <= kAppBuild) {
         setState(() {
@@ -2271,29 +2252,9 @@ class _AboutDialogState extends State<_AboutDialog> {
     } on TimeoutException {
       setState(() {
         busy = false;
-        error = '连接更新服务超时，请检查网络。';
+        error = '连接 GitHub 超时，请检查网络。';
       });
     } catch (e) {
-      try {
-        final m = await _fetchLan();
-        final code = m?['versionCode'] as int? ?? 0;
-        if (m != null && code > kAppBuild) {
-          setState(() {
-            busy = false;
-            manifest = m;
-            note = '（GitHub 不可达，走局域网源）发现新版本 ${m['version']}（构建 $code）';
-          });
-          return;
-        }
-        if (m != null && code > 0) {
-          setState(() {
-            busy = false;
-            manifest = null;
-            note = '已是最新版本（$kAppVersion，构建 $kAppBuild）。';
-          });
-          return;
-        }
-      } catch (_) {}
       setState(() {
         busy = false;
         error = '检查更新失败：$e';
