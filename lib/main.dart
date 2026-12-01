@@ -1385,7 +1385,7 @@ class _MessageTileState extends State<MessageTile> {
                   linkifyBareUrls(body),
                   textDirection: _dirOf(body),
                   style: txt(15, height: 1.7),
-                  onLinkTap: (url, _) => openExternalUrl(url),
+                  onLinkTap: (url, _) => openChatLink(context, url),
                   imageBuilder: (context, url, width, height) {
                     if (isServerPath(url) && isVideoUrl(url)) {
                       return ServerVideoCard(path: serverPathOf(url));
@@ -2173,6 +2173,160 @@ class _RenameSessionDialogState extends State<_RenameSessionDialog> {
             DBtn(label: busy ? '保存中…' : '保存', icon: tb.Check.new, onPressed: busy ? null : _save),
             const SizedBox(height: 8),
             DBtn(label: '取消', kind: DBtnKind.outline, onPressed: busy ? null : () => Navigator.of(context).pop(false)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A chat link tap: APK files download in-app and hand straight to the
+/// system installer; everything else opens in the system browser, with a
+/// copy-dialog fallback when the browser refuses the URL.
+Future<void> openChatLink(BuildContext context, String url) async {
+  final raw = url.trim();
+  final uri = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
+  if (uri != null && uri.path.toLowerCase().endsWith('.apk')) {
+    await showDDialog(context, (c) => _ApkProgressDialog(url: raw, name: uri.pathSegments.last));
+    return;
+  }
+  final ok = await openExternalUrl(raw);
+  if (!ok && context.mounted) {
+    await showDDialog(context, (c) => _LinkFallbackDialog(url: raw));
+  }
+}
+
+/// Download an APK in-app (progress dialog) and launch the system installer
+/// through the same FileProvider grant the updater uses.
+class _ApkProgressDialog extends StatefulWidget {
+  const _ApkProgressDialog({required this.url, required this.name});
+  final String url;
+  final String name;
+  @override
+  State<_ApkProgressDialog> createState() => _ApkProgressDialogState();
+}
+
+class _ApkProgressDialogState extends State<_ApkProgressDialog> {
+  double? progress;
+  String? error;
+  String? note;
+  bool busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  Future<void> _run() async {
+    try {
+      final client = http.Client();
+      final res = await client.send(http.Request('GET', Uri.parse(widget.url)));
+      if (res.statusCode != 200) throw '下载失败（代码 ${res.statusCode}）';
+      final total = res.contentLength ?? 0;
+      final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}apks');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}${Platform.pathSeparator}${widget.name}');
+      final sink = file.openWrite(mode: FileMode.write);
+      var received = 0;
+      await for (final chunk in res.stream) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (total > 0 && mounted) setState(() => progress = received / total);
+      }
+      await sink.flush();
+      await sink.close();
+      client.close();
+      await const MethodChannel('app/updater').invokeMethod('installApk', {'path': file.path});
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = null;
+          note = '安装器已启动，按提示确认安装。';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = null;
+          error = '下载失败：$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('安装包下载', textDirection: dDirOf('安装包下载'), style: txt(17, weight: FontWeight.w700, height: 1.35)),
+            const SizedBox(height: 10),
+            Text(widget.name, textDirection: TextDirection.ltr, maxLines: 2, overflow: TextOverflow.ellipsis, style: txt(13, color: D.muted)),
+            if (progress != null) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(D.rPill),
+                child: LinearProgressIndicator(value: progress, minHeight: 5, backgroundColor: D.surfaceHi, color: D.accent),
+              ),
+              const SizedBox(height: 6),
+              Text('已下载 ${(progress! * 100).toStringAsFixed(0)}%', textDirection: TextDirection.ltr, style: txt(11.5, color: D.muted)),
+            ],
+            if (note != null) ...[
+              const SizedBox(height: 12),
+              Text(note!, textDirection: dDirOf(note!), style: txt(13, color: D.muted)),
+            ],
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger)),
+            ],
+            const SizedBox(height: 16),
+            DBtn(label: busy ? '请稍候…' : '关闭', kind: DBtnKind.outline, onPressed: busy ? null : () => Navigator.of(context).pop()),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The system browser refused a link: offer the URL verbatim, copyable.
+class _LinkFallbackDialog extends StatelessWidget {
+  const _LinkFallbackDialog({required this.url});
+  final String url;
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('无法打开链接', textDirection: dDirOf('无法打开链接'), style: txt(17, weight: FontWeight.w700, height: 1.35)),
+            const SizedBox(height: 10),
+            Text(url, textDirection: TextDirection.ltr, style: txt(12.5, color: D.muted, height: 1.5)),
+            const SizedBox(height: 16),
+            DBtn(label: '复制链接', icon: tb.Copy.new, onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: url));
+              if (context.mounted) Navigator.of(context).pop();
+            }),
+            const SizedBox(height: 8),
+            DBtn(label: '关闭', kind: DBtnKind.outline, onPressed: () => Navigator.of(context).pop()),
           ]),
         ),
       ),

@@ -122,16 +122,18 @@ TextDirection dDirOf(String s) {
   return TextDirection.ltr;
 }
 
-/// Open an http(s) URL in the system browser.
-Future<void> openExternalUrl(String url) async {
+/// Open an http(s) URL in the system browser. Returns whether a handler
+/// accepted the URL (callers may offer a copy fallback otherwise).
+Future<bool> openExternalUrl(String url) async {
   var u = url.trim();
   if (!u.contains('://')) u = 'https://$u';
   final uri = Uri.tryParse(u);
-  if (uri == null) return;
+  if (uri == null) return false;
   try {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    return await launchUrl(uri, mode: LaunchMode.externalApplication);
   } catch (_) {
     // No browser / blocked: leave it to the caller.
+    return false;
   }
 }
 
