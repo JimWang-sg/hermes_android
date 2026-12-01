@@ -1395,11 +1395,32 @@ class _MessageTileState extends State<MessageTile> {
                     if (isVideoUrl(url)) return VideoCard(url: url);
                     return InlineImage(source: url, width: width, height: height);
                   },
-                  codeBuilder: (context, name, code, closed) => DCodeBlock(
-                    language: name,
-                    code: code,
-                    onCopy: () => _copy(code),
-                  ),
+                  codeBuilder: (context, name, code, closed) {
+                    // Agents wrap download URLs in code fences and the URL
+                    // soft-wraps across lines; a fence full of one URL is a
+                    // link, not code.
+                    final flatUrl = _flatUrlOf(code);
+                    if (flatUrl != null) {
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(D.rSm),
+                          onTap: () => openChatLink(context, flatUrl),
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Text(flatUrl,
+                                textDirection: TextDirection.ltr,
+                                style: txt(13, color: D.accent).copyWith(decoration: TextDecoration.underline)),
+                          ),
+                        ),
+                      );
+                    }
+                    return DCodeBlock(
+                      language: name,
+                      code: code,
+                      onCopy: () => _copy(code),
+                    );
+                  },
                 ),
               ),
             ),
@@ -2216,12 +2237,26 @@ String _trimLink(String raw) {
   return s;
 }
 
+/// A code fence whose whitespace-stripped content is exactly one http(s) URL
+/// (agents wrap download links in fences, and long ones wrap mid-URL).
+/// Returns the joined URL, or null when the fence is real code.
+String? _flatUrlOf(String code) {
+  final flat = code.trim().replaceAll(RegExp(r'\s+'), '');
+  if (flat.length > 2048 || !flat.startsWith('http')) return null;
+  final u = Uri.tryParse(flat);
+  if (u == null || (u.host.isEmpty && u.path.isEmpty)) return null;
+  return flat;
+}
+
 /// Every APK file URL in a message body, in order, deduplicated — the
-/// message's action row renders one Download button per entry.
+/// message's action row renders one Download button per entry. Whitespace is
+/// stripped before scanning because agents wrap long URLs in code spans that
+/// soft-wrap across lines, splitting the URL in the source text.
 List<Uri> apkAttachmentUrls(String body) {
   const trailing = '.,;:!?。，、；：！？）】」』》)]}>';
+  final flat = body.replaceAll(RegExp(r'\s+'), '');
   final urls = <Uri>[];
-  for (final m in RegExp(r'https?://[^\s<>()\[\]{}"]+').allMatches(body)) {
+  for (final m in RegExp(r'https?://[^\s<>()\[\]{}"]+').allMatches(flat)) {
     var raw = m[0]!;
     while (raw.isNotEmpty && trailing.contains(raw[raw.length - 1])) {
       raw = raw.substring(0, raw.length - 1);
