@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:gal/gal.dart';
@@ -1385,6 +1386,7 @@ class _MessageTileState extends State<MessageTile> {
                   linkifyBareUrls(body),
                   textDirection: _dirOf(body),
                   style: txt(15, height: 1.7),
+                  inlinePatterns: [_chatUrlPattern(context)],
                   onLinkTap: (url, _) => openChatLink(context, url),
                   imageBuilder: (context, url, width, height) {
                     if (isServerPath(url) && isVideoUrl(url)) {
@@ -2184,6 +2186,34 @@ class _RenameSessionDialogState extends State<_RenameSessionDialog> {
       ),
     );
   }
+}
+
+/// Inline pattern that claims bare http(s) URLs — including ones inside
+/// inline code spans (`backticks`), which the bare-URL markdown pass skips —
+/// and renders them as tappable links. Markdown link syntax stays untouched
+/// via the lookbehinds (label after `[`, target after `](`).
+InlinePattern _chatUrlPattern(BuildContext context) => InlinePattern(
+      pattern: RegExp(r"(?<!\]\()(?<!\[)https?://[^\s`<>）】」』》\]]+"),
+      builder: (context, match, style) {
+        final shown = match.group(0)!;
+        return TextSpan(
+          text: shown,
+          style: (style).copyWith(
+              color: D.accent, decoration: TextDecoration.underline),
+          recognizer: TapGestureRecognizer()
+            ..onTap = () => openChatLink(context, _trimLink(shown)),
+        );
+      },
+    );
+
+/// Strip sentence punctuation a message trails onto a bare URL.
+String _trimLink(String raw) {
+  const trailing = '.,;:!?。，、；：！？）】」』》)]}>';
+  var s = raw;
+  while (s.isNotEmpty && trailing.contains(s[s.length - 1])) {
+    s = s.substring(0, s.length - 1);
+  }
+  return s;
 }
 
 /// Every APK file URL in a message body, in order, deduplicated — the

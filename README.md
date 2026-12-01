@@ -1,3 +1,9 @@
+# Hermes Mobile 中文版（Chinese Edition）
+
+> **本项目是 [karem505/hermes-mobile-remote-gateway](https://github.com/karem505/hermes-mobile-remote-gateway) 的中文版分支**：应用界面、文案与发布说明全部中文化，并新增中文用户需要的功能（应用内 GitHub 更新、会话管理本地化、聊天内 APK 链接下载安装等）。上游英文原版请访问上述仓库；本仓库的 release 挂载中文化的 ARM64 APK。
+
+---
+
 # Hermes Mobile — Android Remote Gateway for Hermes Agent
 
 <a href="https://github.com/sponsors/karem505"><img src="https://img.shields.io/badge/Sponsor%20this%20project-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor this project on GitHub Sponsors" height="40"></a>
