@@ -1234,7 +1234,10 @@ class ChatView extends StatelessWidget {
       switchInCurve: D.ease,
       switchOutCurve: D.easeIn,
       child: KeyedSubtree(
-        key: ValueKey(store.opening ? 'opening' : store.sid == null ? 'none' : (store.items.isEmpty && !store.running) ? 'empty:${store.sid}' : 'chat:${store.sid}'),
+    // The key must only change on a REAL view transition. Including the
+    // transient `running` flag here made every turn start/stop (and every
+    // active-list poll) cross-fade the whole transcript — visible flicker.
+        key: ValueKey(store.opening ? 'opening' : store.sid == null ? 'none' : store.items.isEmpty ? 'empty:${store.sid}' : 'chat:${store.sid}'),
         child: _body(context),
       ),
     );

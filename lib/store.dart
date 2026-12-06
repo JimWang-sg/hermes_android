@@ -154,6 +154,8 @@ class HermesStore extends ChangeNotifier {
     return null;
   }
 
+  String _activeFingerprint = '';
+
   Future<void> refreshActive() async {
     if (!connected) return;
     try {
@@ -168,6 +170,11 @@ class HermesStore extends ChangeNotifier {
         });
       final mine = sid == null ? null : active.where((a) => a.id == sid).firstOrNull;
       if (sid != null && !_loading && !opening) _reconcileRunning(mine);
+      // The 4 s poll must not rebuild the whole transcript when nothing
+      // observable changed (recreating every message's link spans/images).
+      final fp = active.map((a) => '${a.id}:${a.status}:${a.busy}:${a.lastActive.round()}').join('|');
+      if (fp == _activeFingerprint) return;
+      _activeFingerprint = fp;
       notifyListeners();
     } catch (_) {}
   }
