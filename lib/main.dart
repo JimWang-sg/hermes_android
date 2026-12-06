@@ -2804,7 +2804,8 @@ class AttachChip extends StatelessWidget {
               width: 56,
               height: 56,
               child: Stack(fit: StackFit.expand, children: [
-                Image.memory(Uint8List.fromList(a.bytes), fit: BoxFit.cover, gaplessPlayback: true,
+                Image.memory(a.bytes is Uint8List ? a.bytes as Uint8List : Uint8List.fromList(a.bytes),
+                    fit: BoxFit.cover, gaplessPlayback: true,
                     errorBuilder: (_, _, _) => Container(color: D.surfaceHi, child: Center(child: ic(tb.Photo.new, size: 18)))),
                 if (a.uploading)
                   Container(
@@ -3062,7 +3063,10 @@ class InlineImage extends StatefulWidget {
 }
 
 class _InlineImageState extends State<InlineImage> {
-  List<int>? _bytes;
+  // Image.memory keys its cache by the bytes object identity. Copying the
+  // list on every build re-decodes and visibly flashes the picture on every
+  // store notification, so keep ONE Uint8List for the lifetime of the image.
+  Uint8List? _bytes;
   String? _error;
   bool _busy = false;
   bool _saving = false;
@@ -3094,7 +3098,7 @@ class _InlineImageState extends State<InlineImage> {
         if (r.statusCode != 200) throw '下载失败（代码 ${r.statusCode}）';
         b = r.bodyBytes;
       }
-      if (mounted) setState(() => _bytes = b);
+      if (mounted) setState(() => _bytes = Uint8List.fromList(b));
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {
@@ -3130,13 +3134,25 @@ class _InlineImageState extends State<InlineImage> {
   }
 
   @override
+  void didUpdateWidget(InlineImage old) {
+    super.didUpdateWidget(old);
+    if (widget.source != old.source) {
+      _bytes = null;
+      _error = null;
+      _fetch();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     if (_bytes != null) {
       return Stack(children: [
         GestureDetector(
           onTap: _openViewer,
-          child: Image.memory(Uint8List.fromList(_bytes!),
-              width: widget.width, height: widget.height, fit: BoxFit.contain),
+          child: RepaintBoundary(
+            child: Image.memory(_bytes!, gaplessPlayback: true,
+                width: widget.width, height: widget.height, fit: BoxFit.contain),
+          ),
         ),
         Positioned(
           right: 6,
@@ -3194,6 +3210,7 @@ class ImageViewerDialog extends StatefulWidget {
 }
 
 class _ImageViewerDialogState extends State<ImageViewerDialog> {
+  late final Uint8List _uiBytes = Uint8List.fromList(widget.bytes);
   bool _saving = false;
   bool _saved = false;
   String? _error;
@@ -3226,7 +3243,7 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
           child: InteractiveViewer(
             minScale: 0.5,
             maxScale: 4,
-            child: Image.memory(Uint8List.fromList(widget.bytes)),
+            child: Image.memory(_uiBytes, gaplessPlayback: true),
           ),
         ),
         Positioned(
@@ -3419,7 +3436,7 @@ class _MediaCardState extends State<MediaCard> {
               borderRadius: const BorderRadius.vertical(top: Radius.circular(D.rMd)),
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: widget.compact ? 220 : 320),
-                child: Image.memory(Uint8List.fromList(bytes!),
+                child: Image.memory(bytes is Uint8List ? bytes as Uint8List : Uint8List.fromList(bytes!),
                     width: double.infinity, fit: BoxFit.cover, gaplessPlayback: true),
               ),
             ),
