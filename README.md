@@ -1,147 +1,130 @@
-# Hermes Mobile 中文版（Chinese Edition）
+# Hermes Mobile 中文版
 
-> **本项目是 [karem505/hermes-mobile-remote-gateway](https://github.com/karem505/hermes-mobile-remote-gateway) 的中文版分支**：应用界面、文案与发布说明全部中文化，并新增中文用户需要的功能（应用内 GitHub 更新、会话管理本地化、聊天内 APK 链接下载安装等）。上游英文原版请访问上述仓库；本仓库的 release 挂载中文化的 ARM64 APK。
+> **本项目是 [karem505/hermes-mobile-remote-gateway](https://github.com/karem505/hermes-mobile-remote-gateway) 的中文版分支**：应用界面、文案、发布说明与本文档全部中文化，并新增中文用户常用的功能（应用内 GitHub 更新、会话改名/归档/删除、聊天内 APK 链接一键下载安装等）。上游英文原版请访问上述仓库；本仓库的 Releases 提供中文版 ARM64 APK。
 
----
-
-# Hermes Mobile — Android Remote Gateway for Hermes Agent
-
-<a href="https://github.com/sponsors/karem505"><img src="https://img.shields.io/badge/Sponsor%20this%20project-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor this project on GitHub Sponsors" height="40"></a>
-
-**Sponsorship goal: 10 monthly sponsors.** That funds one fixed day every month for Hermes Mobile releases and keeping up with new Hermes Agent versions.
-
-<a href="https://github.com/sponsors/karem505"><img src="https://img.shields.io/github/sponsors/karem505?label=sponsors%20so%20far&style=for-the-badge&color=ea4aaa&logo=githubsponsors&logoColor=white" alt="Number of GitHub sponsors"></a>
-
-**Your self-hosted Hermes Agent, on your Android phone.** An independent Flutter client for streaming conversations, session management, model selection, attachments, steering and queued follow-ups over a private **Tailscale** connection.
-
-<a href="https://github.com/karem505/hermes-mobile-remote-gateway/releases/latest/download/hermes-mobile-android-arm64.apk"><img src="docs/assets/download-apk.svg" alt="Download the latest Hermes Mobile Android APK directly" width="300"></a>
-
-[Latest release & checksums](https://github.com/karem505/hermes-mobile-remote-gateway/releases/latest) · [Tailscale setup](docs/TAILSCALE.md) · [Build from source](docs/BUILDING.md) · [Report an issue](https://github.com/karem505/hermes-mobile-remote-gateway/issues)
+[下载最新版 APK](https://github.com/JimWang-sg/hermes_android/releases/latest) · [Tailscale 组网说明](docs/TAILSCALE.md) · [构建说明](docs/BUILDING.md) · [反馈问题](https://github.com/JimWang-sg/hermes_android/issues)
 
 ![Android](https://img.shields.io/badge/Android-ARM64-3DDC84?logo=android&logoColor=white)
-![Flutter](https://img.shields.io/badge/Flutter-3.47.5-02569B?logo=flutter)
-[![CI](https://github.com/karem505/hermes-mobile-remote-gateway/actions/workflows/android.yml/badge.svg)](https://github.com/karem505/hermes-mobile-remote-gateway/actions/workflows/android.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-coral.svg)](LICENSE)
+![Flutter](https://img.shields.io/badge/Flutter-3.50.1-02569B?logo=flutter)
+[![许可证：MIT](https://img.shields.io/badge/许可证-MIT-coral.svg)](LICENSE)
 
-> **Community project, not an official Nous Research app.** [Hermes Agent](https://github.com/NousResearch/hermes-agent) is created by **[Nous Research](https://github.com/NousResearch)**, **[Teknium](https://github.com/teknium1)** and the [Hermes Agent contributors](https://github.com/NousResearch/hermes-agent/graphs/contributors). This repository provides the Android client, not the agent itself. If you like this app, please support and star the original project.
+<a href="https://github.com/sponsors/karem505"><img src="https://img.shields.io/badge/赞助上游项目-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="赞助上游项目" height="40"></a>
 
-## Screenshots
+> **社区项目，非官方应用。** 上游 AI 项目由 [Nous Research](https://github.com/NousResearch)、[Teknium](https://github.com/teknium1) 及[上游贡献者](https://github.com/NousResearch/hermes-agent/graphs/contributors)创建。本仓库只提供安卓客户端，不含 AI 服务端本体。喜欢本项目的话，也请支持上游项目。
 
-Real captures of the 1.4.0 build from an Android phone, not mockups. Private session titles, the gateway host and the status bar are removed; original unredacted captures are not published. The app UI is English since 1.4.0 (layout still right-to-left); message content keeps its own direction, so Arabic renders right-to-left in chat. Repository documentation is in English.
+## 截图
+
+以下为 1.4.0 版在安卓真机上的实拍（非效果图），已隐去私有会话标题、网关地址与状态栏；未打码的原图不公开。中文版界面从 1.5.x 起全面中文化，布局仍兼容从右到左的语言；消息正文保持自身方向，阿拉伯语等仍按原方向排版。
 
 <p>
-  <img src="docs/screenshots/bots.png" alt="Hermes Android Bot View: bot avatars with Working and Idle status, titles and last messages blurred" width="245">
-  <img src="docs/screenshots/chat.png" alt="Hermes Agent Android chat with a real demo response under the floating glass top bar and composer" width="245">
-  <img src="docs/screenshots/models.png" alt="Glass model sheet with English Thinking levels and the selected model checked" width="245">
-  <img src="docs/screenshots/sessions.png" alt="Hermes Android session manager with private session titles blurred" width="245">
+  <img src="docs/screenshots/bots.png" alt="机器人视图：头像、工作/空闲状态、标题与最近消息（已打码）" width="245">
+  <img src="docs/screenshots/chat.png" alt="聊天界面：玻璃质感悬浮顶栏与输入框、真实演示回复" width="245">
+  <img src="docs/screenshots/models.png" alt="模型选择面板：思考级别与已选模型" width="245">
+  <img src="docs/screenshots/sessions.png" alt="会话管理：会话标题已打码" width="245">
 </p>
 
-## What you can do
+## 功能
 
-- **Liquid Glass design:** the top bar and composer float as glass over the transcript, with spring presses and materializing dialogs, tuned to scroll near 120 Hz on Android.
-- **Chat with your own agent:** streaming text, reasoning sections and tool activity.
-- **Bot View:** the *Bots* tab lists your Hermes profiles with avatar, title and last message; tap one to chat in its canonical Bot Chat.
-- **Manage sessions:** create, search, reopen and close sessions on the connected server.
-- **Pull a session between devices:** if a session is already open on another device, the app offers to pull it here and re-sends your draft instead of refusing to work. A companion desktop plugin (see below) pulls in the other direction.
-- **Choose models:** searchable model picker, English Thinking levels and explicit confirmation when the server warns about a context-sensitive or expensive switch.
-- **Stay in control:** stop, steer an active turn, or queue a follow-up. Attachments belong to the specific turn, not a later draft.
-- **Work with files:** attach files/images, preview received images and download/open generated files.
-- **Dictate prompts:** microphone recording with transcription through your configured backend.
-- **Keep work visible:** Android foreground connection service and local completion notifications while the process is alive.
-- **Watch background work:** a live panel above the composer lists long-running `terminal(background=true)` processes and delegated subagents for the open session, streams their output, and lets you stop a running one or dismiss a finished one.
-- **Connect your way:** save multiple gateways and switch with one tap — a private Tailscale host, or a public HTTPS deployment with no Tailscale at all.
-- **Sign in securely:** credentials stored with Flutter Secure Storage; optional biometric app unlock.
+- **玻璃质感设计**：顶栏与输入框悬浮在聊天记录之上，按钮带弹性反馈、弹窗带动画，适配安卓 120Hz 滚动。
+- **与自己的 AI 对话**：流式输出、思考过程与工具调用展示。
+- **机器人视图**："Bots" 页签列出各配置档案的头像、标题与最近消息，点按即可进入其专属会话。
+- **会话管理**：在服务器上创建、搜索、重新打开、关闭会话；抽屉中长按可改名、归档、删除；运行中的会话直接标注在"最近"列表里。
+- **跨设备拉取会话**：会话已在其他设备打开时，应用会提供"拉取到手机"并保留你未发送的草稿；配套桌面插件支持反向拉取。
+- **模型选择**：可搜索的模型列表、思考级别、遇到上下文敏感或高价模型切换时的明确确认。
+- **过程可控**：停止、引导正在进行的回合，或排队追加后续指令；附件归属于触发它的那一条消息。
+- **文件处理**：附加文件/图片、预览收到的图片、下载或打开生成的文件。
+- **语音输入**：录音后通过服务端配置的转写后端转成文字。
+- **后台可见**：安卓前台连接服务 + 本地完成通知（进程存活期间）。
+- **后台活动面板**：输入框上方实时列出当前会话的后台终端任务与子代理，可查看输出、停止任务或清理已完成项。
+- **多网关**：可保存多个网关（私有 Tailscale 主机或公网 HTTPS 部署），一键切换，凭据保存在系统安全存储中。
+- **安全登录**：凭据使用 Flutter Secure Storage 保存，可选生物识别解锁。
+- **应用内更新**："关于"页查看当前版本、从 GitHub 检查新版本、下载并安装；聊天中的 APK 链接也可直接下载安装。
 
-## Download and install
+## 下载与安装
 
-1. Tap **Download APK** above, or open [Releases](https://github.com/karem505/hermes-mobile-remote-gateway/releases).
-2. Download `hermes-mobile-android-arm64.apk` for an ARM64 Android device.
-3. If requested, allow installation from the browser/file manager you used. Review Android's installation prompt.
-4. Install [Tailscale for Android](https://tailscale.com/download/android) and connect it to the same tailnet as your Hermes host.
-5. Follow the [complete Tailscale and Hermes setup guide](docs/TAILSCALE.md), then enter your server URL and Hermes username/password in the app.
+1. 打开上方的"下载最新版 APK"或进入 [Releases](https://github.com/JimWang-sg/hermes_android/releases)。
+2. 下载最新版本的 `hermes_mobile_drawer_sessions_v*.apk`（ARM64 安卓设备）。
+3. 如系统提示，允许通过你使用的浏览器/文件管理器安装 unknown sources，并确认安装。
+4. 安装 [Tailscale 安卓客户端](https://tailscale.com/download/android)，并接入与你的服务端相同的 tailnet（公网 HTTPS 部署无需 Tailscale）。
+5. 参考 [Tailscale 配置说明](docs/TAILSCALE.md)，在应用内填写服务端地址与账号密码。
 
-The release includes `SHA256SUMS.txt`. See [build and signing notes](docs/BUILDING.md) to verify the download or compile it yourself. No Play Store listing or iOS build is provided. Development-signed Actions artifacts are for testing, **not** upgrades to the signed Release APK.
+安装前若已有旧版，直接覆盖安装即可（版本号递增）；若签名冲突，先卸载旧版。开发签名版本仅用于测试，不能覆盖正式签名版。
 
-## How it works
+## 工作原理
 
 ```text
-Android phone                    Your computer / server
+安卓手机                         你的电脑 / 服务器
 Hermes Mobile  ── Tailscale ──>   hermes serve
-  Flutter UI                      authenticated HTTP + WebSocket gateway
-  foreground service              Hermes Agent + your models, tools and files
+  Flutter 界面                     带鉴权的 HTTP + WebSocket 网关
+  前台服务                         AI 服务端 + 你的模型、工具与文件
 ```
 
-The app uses password login, a session cookie, a single-use WebSocket ticket and JSON-RPC over `/api/ws`. The AI agent runs on your host, not on the phone. Model credentials remain a backend concern; do not paste provider API keys into the app's password field.
+应用使用密码登录、会话 Cookie、一次性 WebSocket 票据，并通过 `/api/ws` 走 JSON-RPC。AI 代理运行在你的服务端，不在手机上运行。模型密钥属于服务端配置，不要把服务商 API Key 填进应用的密码框。
 
-**Tailscale provides the private network; Hermes authentication still protects the application.** For a direct connection, use the host's tailnet address and port. Tailscale Serve can add tailnet-only HTTPS. Tailscale **Funnel** is a different feature that exposes a service publicly and is not needed here.
+**Tailscale 只负责私有网络，应用鉴权仍然有效。** 直连时使用主机的 tailnet 地址和端口即可；Tailscale Serve 可追加仅 tailnet 可用的 HTTPS。Tailscale Funnel 是另一个功能（会把服务公开暴露），本项目不需要它。
 
-Start with [Tailscale setup](docs/TAILSCALE.md), including MagicDNS, authentication, permissions, HTTPS, background operation and troubleshooting.
+更多细节见 [Tailscale 配置说明](docs/TAILSCALE.md)（该文档暂为上游英文版）。应用也支持保存多个网关并在"网关与连接"页一键切换，每个网关的凭据独立保存；公网 HTTPS 网关无需手机安装 Tailscale。
 
-The app can also store **multiple gateways** — for example your tailnet host plus a public HTTPS deployment — and switch between them with one tap from the gateways screen. Each gateway keeps its own credentials in the platform keychain. A public HTTPS gateway does not need Tailscale on the phone at all.
+## 服务端插件（跨设备拉取）
 
-## Server plugin (session pull)
-
-Pulling a session that is open on another device needs the `session.takeover` method on the
-Hermes host. It ships as a Hermes plugin in [`server-plugin/mobile-session-takeover`](server-plugin/mobile-session-takeover/README.md), outside the Hermes checkout, so `hermes update` cannot remove it:
+拉取其他设备上正在运行的会话，需要服务端提供 `session.takeover` 方法。插件位于 [`server-plugin/mobile-session-takeover`](server-plugin/mobile-session-takeover/README.md)，独立于上游目录，不会被 `hermes update` 覆盖：
 
 ```sh
 cp -r server-plugin/mobile-session-takeover ~/.hermes/plugins/
 hermes plugins enable mobile-session-takeover
-systemctl --user restart hermes-serve.service   # restart each backend that may hold sessions
+systemctl --user restart hermes-serve.service   # 重启所有可能持有会话的服务端
 ```
 
-Without it the app works normally; only **Pull to mobile** is refused (`unknown method: session.takeover`).
+没有该插件时应用照常工作，仅"拉取到手机"会被拒绝（`unknown method: session.takeover`）。
 
-## Desktop plugin (session pull)
+## 桌面插件（反向拉取）
 
-The session-pull feature pairs with a single-file Hermes desktop plugin. To install it, copy the folder from this repository into your desktop plugins directory:
+跨设备拉取配有一个单文件桌面插件，安装方式：
 
 ```sh
 mkdir -p ~/.hermes/desktop-plugins/pull-session
 cp desktop-plugin/pull-session/plugin.js ~/.hermes/desktop-plugins/pull-session/plugin.js
 ```
 
-Restart the Hermes desktop app once. The command palette (`Cmd+K`) then gains **"اسحب الجلسة إلى هذا الجهاز"** (Pull session to this device), and the window shows a notification when another device pulls a session away from it. The plugin needs gateway support for `session.takeover`; if the connected backend predates it, the command reports that the feature needs an app restart rather than failing silently.
+重启桌面应用后，命令面板（`Cmd+K`）会出现"拉取会话到本机"；当其他设备拉走会话时窗口会有通知。该插件同样依赖服务端的 `session.takeover`。
 
-## Requirements and compatibility
+## 环境与兼容性
 
-- Android **7.0+ (API 24+)**, ARM64. Minimum API verified from the release APK manifest; real-device testing was on Android 16, not every supported OS version.
-- A reachable Hermes Agent installation with `hermes serve`, password authentication, `/api/auth/ws-ticket` and `/api/ws`.
-- Tailscale on both devices, with an access policy allowing the selected gateway port.
-- For the session-pull feature: the `mobile-session-takeover` server plugin on the Hermes host (see above). Without it the app still works; the pull is simply refused.
-- A model/provider configured on the Hermes host.
-- Tested development environment: Flutter **3.47.5**, Dart **3.13.4**, JDK **17**.
-- Backend development baseline: Hermes source revision `c07501ec411b5364e5b12b7258c25a6a4c758545`. Compatibility with every upstream release is not guaranteed; check `hermes serve --help` and the [official docs](https://hermes-agent.nousresearch.com/docs/).
+- 安卓 **7.0+（API 24+）**，ARM64。最低版本从发布包清单核对；真机测试在安卓 16 上完成，未逐一验证所有系统版本。
+- 可访问的 AI 服务端，启用 `hermes serve`、密码鉴权、`/api/auth/ws-ticket` 与 `/api/ws`。
+- 跨设备拉取需要服务端安装 `mobile-session-takeover` 插件（见上）。没有时应用仍可使用，仅拉取功能被拒绝。
+- 服务端需已配置模型/服务商。
+- 已验证的开发环境：Flutter **3.50.1**、Dart **3.14**、JDK **21**；构建产物经 `aapt dump badging` 核对版本号。
+- 上游版本兼容性不做保证，请查阅 `hermes serve --help` 与[官方文档](https://hermes-agent.nousresearch.com/docs/)。
 
-## Current limits
+## 当前限制
 
-- This is an early community release. The app UI is English only; there is no other app localization.
-- Background notifications are **local Android notifications**, not FCM/cloud push. Force-stop, reboot, OEM battery restrictions or a disconnected VPN can interrupt delivery.
-- A short real-device background test observed the same running process, a foreground service and a completion notification. It does not prove hours-long Doze reliability.
-- Session pull works across backend processes of the **same Hermes home/profile** (for example the phone's `hermes serve` and the desktop app's own backend). Each backend that may hold a session must run the server plugin to release it cooperatively; otherwise it is only released once it is idle.
-- Files are processed by your host and its selected model/tools. Review your provider's data policy; not all models can interpret images.
-- The app permits HTTP for private-tailnet deployments. Do not send credentials over an untrusted plain-HTTP LAN or public endpoint; use tailnet-only HTTPS where possible.
+- 这是社区版本。后台通知是**安卓本地通知**，不是云端推送；强制停止、重启、厂商省电限制或 VPN 断开都会影响送达。
+- 真机短时测试观察到了同一进程、前台服务与完成通知，不能证明长时间深度休眠下的可靠性。
+- 跨设备拉取仅适用于**同一服务端 home/profile** 的不同进程；每个可能持有会话的服务端都要装插件配合释放，否则只能等会话空闲才释放。
+- 文件由你的服务端及其模型/工具处理，请自行评估服务商的数据政策；并非所有模型都能理解图片。
+- 应用允许私有 tailnet 使用 HTTP。不要在不可信的明文 HTTP 局域网或公网端点发送凭据，尽可能使用仅 tailnet 可见的 HTTPS。
 
-## Development
+## 开发
 
 ```sh
-git clone https://github.com/karem505/hermes-mobile-remote-gateway.git
-cd hermes-mobile-remote-gateway
+git clone https://github.com/JimWang-sg/hermes_android.git
+cd hermes_android
 flutter pub get
 flutter analyze --no-pub
 flutter test
 flutter build apk --release --target-platform android-arm64
 ```
 
-[Building and release signing](docs/BUILDING.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+升版本统一用 `tools/bump_version.sh X.Y.Z+N`（同步 `pubspec.yaml` 与 `lib/version.dart`），构建后用 `aapt dump badging` 核对产物版本。发布脚本流程见本仓库 Releases；稳定版下载以 Releases 为准。
 
-GitHub Actions runs analysis and tests, builds an Android APK and attaches a development-signed APK artifact to the workflow run. Stable, maintainer-signed downloads live in **Releases**, linked by the download button at the top.
+[构建与签名说明](docs/BUILDING.md) · [贡献指南](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [更新日志](CHANGELOG.md)
 
-## Credits and license
+## 致谢与许可
 
-- **Hermes Agent:** [Nous Research](https://github.com/NousResearch), [Teknium](https://github.com/teknium1) and [all upstream contributors](https://github.com/NousResearch/hermes-agent/graphs/contributors). Original repository: **[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)**.
-- **Android client:** maintained by [Karem](https://github.com/karem505).
-- Built with Flutter/Dart, Tabler Icons and the open-source packages in `pubspec.yaml`. Their licenses remain their own.
-- Hermes name and related artwork identify the upstream project; no affiliation, sponsorship or endorsement is claimed. Trademark rights are not granted by this repository's code license.
+- **上游 AI 项目**：[Nous Research](https://github.com/NousResearch)、[Teknium](https://github.com/teknium1) 及[全体贡献者](https://github.com/NousResearch/hermes-agent/graphs/contributors)；原始仓库：[NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)。
+- **安卓客户端**：由 [Karem](https://github.com/karem505) 维护上游版本，本仓库为其中文版分支。
+- 基于 Flutter/Dart、Tabler Icons 及 `pubspec.yaml` 中的开源库构建，各自的许可随其原始项目。
+- 项目名及相关素材用于标识上游项目，不表示任何关联、赞助或背书；本仓库代码许可不授予商标权。
 
-Client code: [MIT](LICENSE). Upstream Hermes Agent MIT notice: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+客户端代码：[MIT](LICENSE)。上游 AI 项目的 MIT 声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
