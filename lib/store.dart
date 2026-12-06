@@ -9,6 +9,7 @@ import 'api.dart';
 import 'bots.dart';
 import 'background.dart';
 import 'design.dart';
+import 'log.dart';
 import 'notify.dart';
 
 export 'background.dart';
@@ -246,6 +247,7 @@ class HermesStore extends ChangeNotifier {
           )
       ];
     } catch (e) {
+      AppLog.i.write('refresh_sessions', e);
       _flash('无法加载会话：$e');
     }
     loadingSessions = false;
@@ -288,6 +290,7 @@ class HermesStore extends ChangeNotifier {
       _serverModels = out;
       _applyModels();
     } catch (e) {
+      AppLog.i.write('load_models', e);
       _flash('无法加载模型：$e');
     }
   }
@@ -567,6 +570,7 @@ class HermesStore extends ChangeNotifier {
       loadCatalog();
       unawaited(refreshBackground());
     } catch (e) {
+      AppLog.i.write('open_session', e);
       if (gen == _openGen) _flash('无法打开会话：$e');
     } finally {
       if (gen == _openGen) {

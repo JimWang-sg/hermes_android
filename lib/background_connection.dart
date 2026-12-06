@@ -1,3 +1,5 @@
+import 'log.dart';
+
 import 'package:flutter/services.dart';
 
 /// The native service keeps this Flutter process alive while the UI is hidden.
@@ -29,6 +31,7 @@ class BackgroundConnection {
       lastError = null;
       return true;
     } on PlatformException catch (e) {
+      AppLog.i.write('background', e.message ?? e.code);
       lastError = e.message ?? e.code;
       return false;
     } on MissingPluginException {
@@ -42,6 +45,7 @@ class BackgroundConnection {
       await _channel.invokeMethod<void>('update', {'status': status});
       _status = status;
     } on PlatformException catch (e) {
+      AppLog.i.write('background', e.message ?? e.code);
       lastError = e.message ?? e.code;
     }
   }

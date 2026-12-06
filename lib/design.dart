@@ -247,7 +247,7 @@ String linkifyBareUrls(String text) {
     final span = m[0]!;
     final inner = span.startsWith('```') ? '' : span.replaceAll('`', '').trim();
     if (inner.isNotEmpty &&
-        inner.startsWith('http') &&
+        RegExp(r'^https?://\S+\.apk$').hasMatch(inner) &&
         !inner.contains(RegExp(r'[\s()\[\]]'))) {
       out.write('[$inner]($inner)');
     } else {
@@ -1824,3 +1824,16 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
     ));
   }
 }
+
+Future<T?> showDDialog<T>(BuildContext context, WidgetBuilder builder) => showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'close',
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (c, _, _) => builder(c),
+      // The dialog materializes like iOS 26 glass: it settles in from slightly
+      // oversized and dissolves on exit.
+      transitionBuilder: (c, a, _, child) =>
+          dMaterialize(CurvedAnimation(parent: a, curve: D.ease, reverseCurve: D.easeIn), child, scaleFrom: 1.06),
+    );

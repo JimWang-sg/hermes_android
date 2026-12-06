@@ -1,0 +1,255 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:tabler_icons_next/tabler_icons_next.dart' as tb;
+
+import 'design.dart';
+import 'glass.dart';
+import 'log.dart';
+import 'version.dart';
+
+
+/// Pure parser for a GitHub `releases/latest` payload. Tag shape is
+/// `vX.Y.Z+<build>`; the build number (not the version string) fences
+/// versionCode. Keep this free of widget/network state for tests.
+Map<String, dynamic> parseReleaseManifest(Map rel) {
+  final tag = (rel['tag_name'] as String? ?? '').split('+');
+  final code = int.tryParse(tag.length > 1 ? tag[1] : '') ?? 0;
+  if (code == 0) throw '发布信息无法解析（tag ${rel['tag_name']}）';
+  final assets = (rel['assets'] as List? ?? const []);
+  final apk = assets.map((a) => a as Map).firstWhere(
+      (a) => (a['name'] as String? ?? '').endsWith('.apk'),
+      orElse: () => throw '发布里没有 APK 安装包');
+  return {
+    'version': tag[0].replaceFirst(RegExp(r'^v'), ''),
+    'versionCode': code,
+    'url': apk['browser_download_url'],
+    'name': apk['name'],
+    'notes': rel['body'] is String ? rel['body'] as String : '',
+  };
+}
+
+/// Release identity + in-app updater (About page). The update manifest lives
+/// on the gateway host's LAN file server (`version.json` beside the APK);
+/// comparing versionCode (not the version string) decides the offer.
+class ReleaseInfoDialog extends StatefulWidget {
+  const ReleaseInfoDialog({required this.baseUrl});
+  final String baseUrl;
+  @override
+  State<ReleaseInfoDialog> createState() => ReleaseInfoDialogState();
+}
+
+class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
+  static const _repo = 'JimWang-sg/hermes_android';
+  String? note;
+  String? error;
+  /// The offered update: [version, code, downloadUrl] parsed from the latest
+  /// GitHub release (tag `v1.4.6+13`).
+  Map<String, dynamic>? manifest;
+  double? progress;
+  bool busy = false;
+
+  Future<Map<String, dynamic>> _fetchGitHub() async {
+    final r = await http
+        .get(Uri.parse('https://api.github.com/repos/$_repo/releases/latest'),
+            headers: {'User-Agent': 'hermes-mobile', 'Accept': 'application/vnd.github+json'})
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw 'GitHub 无响应（代码 ${r.statusCode}）';
+    return parseReleaseManifest(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+  }
+
+  Future<void> _check() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+      note = '正在检查更新…';
+      manifest = null;
+      progress = null;
+    });
+    try {
+      final m = await _fetchGitHub();
+      final code = m['versionCode'] as int;
+      if (code <= kAppBuild) {
+        setState(() {
+          busy = false;
+          manifest = null;
+          note = '已是最新版本（$kAppVersion，构建 $kAppBuild）。';
+        });
+        return;
+      }
+      setState(() {
+        busy = false;
+        manifest = m;
+        note = '发现新版本 ${m['version']}（构建 $code）'
+            '${(m['notes'] as String).isNotEmpty ? '：${m['notes']}' : ''}';
+      });
+    } on TimeoutException {
+      setState(() {
+        busy = false;
+        error = '连接 GitHub 超时，请检查网络。';
+      });
+    } catch (e) {
+      setState(() {
+        busy = false;
+        error = '检查更新失败：$e';
+      });
+    }
+  }
+
+  Future<void> _downloadAndInstall() async {
+    final m = manifest;
+    if (m == null || busy) return;
+    final name = m['name'] is String && (m['name'] as String).isNotEmpty ? m['name'] as String : 'app-release.apk';
+    setState(() {
+      busy = true;
+      error = null;
+      note = '开始下载…';
+      progress = 0;
+    });
+    try {
+      final client = http.Client();
+      final res = await client.send(http.Request('GET', Uri.parse(m['url'] as String)));
+      if (res.statusCode != 200) throw '下载失败（代码 ${res.statusCode}）';
+      final total = res.contentLength ?? 0;
+      final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}apks');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      final sink = file.openWrite(mode: FileMode.write);
+      var received = 0;
+      await for (final chunk in res.stream) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (total > 0 && mounted) setState(() => progress = received / total);
+      }
+      await sink.flush();
+      await sink.close();
+      client.close();
+      setState(() {
+        busy = false;
+        progress = null;
+        note = '下载完成，正在启动安装…';
+      });
+      await const MethodChannel('app/updater').invokeMethod('installApk', {'path': file.path});
+      if (mounted) setState(() => note = '安装器已启动，按提示确认安装。');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          progress = null;
+          error = '下载更新失败：$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final offered = manifest != null && (manifest!['versionCode'] as int? ?? 0) > kAppBuild;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('关于', textDirection: dDirOf('关于'), style: txt(17, weight: FontWeight.w700, height: 1.35)),
+            const SizedBox(height: 14),
+            Row(children: [
+              ic(tb.InfoCircle.new, size: 18, color: D.accent),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Hermes 手机端', style: txt(14.5, weight: FontWeight.w600))),
+              Text('版本 $kAppVersion（构建 $kAppBuild）', style: txt(12.5, color: D.muted)),
+            ]),
+            if (note != null) ...[
+              const SizedBox(height: 12),
+              Text(note!, textDirection: dDirOf(note!), style: txt(13, color: D.muted, height: 1.55)),
+            ],
+            if (progress != null) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(D.rPill),
+                child: LinearProgressIndicator(value: progress, minHeight: 5, backgroundColor: D.surfaceHi, color: D.accent),
+              ),
+              const SizedBox(height: 6),
+              Text('已下载 ${(progress! * 100).toStringAsFixed(0)}%', textDirection: TextDirection.ltr, style: txt(11.5, color: D.muted)),
+            ],
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger)),
+            ],
+            const SizedBox(height: 18),
+            DBtn(
+              label: offered ? '下载并安装 ${manifest!['version']}' : (busy ? '请稍候…' : '检查更新'),
+              icon: offered ? tb.Download.new : tb.Refresh.new,
+              onPressed: busy ? null : (offered ? _downloadAndInstall : _check),
+            ),
+            const SizedBox(height: 8),
+            DBtn(label: '诊断日志', icon: tb.Bookmark.new, onPressed: () async {
+              await showDDialog(context, (c) => const _LogDialog());
+            }),
+            DBtn(label: '关闭', kind: DBtnKind.outline, onPressed: busy ? null : () => Navigator.of(context).pop(false)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Copyable view of recent swallowed errors (bounded ring buffer).
+class _LogDialog extends StatelessWidget {
+  const _LogDialog();
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: AppLog.i.revision,
+      builder: (context, _, __) {
+        final lines = AppLog.i.snapshot();
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 520),
+            child: DGlass(
+              radius: 28,
+              panel: true,
+              tint: G.panelTint,
+              pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('诊断日志', textDirection: dDirOf('诊断日志'), style: txt(17, weight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      lines.isEmpty ? '暂无错误记录' : lines.join('\n'),
+                      style: txt(11.5, color: D.muted, height: 1.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DBtn(label: '复制全部', icon: tb.Copy.new, onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+                  if (context.mounted) Navigator.of(context).pop();
+                }),
+                const SizedBox(height: 8),
+                DBtn(label: '关闭', kind: DBtnKind.outline, onPressed: () => Navigator.of(context).pop()),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
