@@ -131,6 +131,21 @@ class PendingRequest {
 }
 
 /// App state: session list, the one open chat, catalog, model options.
+/// Parse the shared model-options payload (REST or WS; identical shape).
+List<ModelOption> modelOptionsFromPayload(Map<String, dynamic> r) {
+  final out = <ModelOption>[];
+  for (final p in (r['providers'] as List? ?? [])) {
+    if (p is! Map) continue;
+    if (p['authenticated'] == false) continue;
+    final slug = '${p['slug'] ?? ''}';
+    if (slug.isEmpty) continue;
+    for (final m in (p['models'] as List? ?? [])) {
+      if ('$m'.isNotEmpty) out.add(ModelOption(slug, '${p['name'] ?? slug}', '$m'));
+    }
+  }
+  return out;
+}
+
 class HermesStore extends ChangeNotifier {
   HermesStore(this.gw) {
     _evSub = gw.events.stream.listen(_onEvent);
@@ -284,17 +299,20 @@ class HermesStore extends ChangeNotifier {
   Future<void> loadModels() async {
     try {
       if (!_customModelsLoaded) await loadCustomModels();
-      final r = await gw.call('model.options', {if (sid != null) 'session_id': sid});
+      // Use the SAME REST endpoint as the desktop/web UI. The phone's WS
+      // sidecar has shipped a stale model catalog before (like session.mutate),
+      // which forced people to add models by hand. REST falls back to the WS
+      // call only when the server genuinely lacks the endpoint.
+      Map<String, dynamic> r;
+      try {
+        r = await gw.api.getJsonAuthed('/api/model/options');
+      } catch (_) {
+        r = Map<String, dynamic>.from(
+            await gw.call('model.options', {if (sid != null) 'session_id': sid}) as Map);
+      }
       currentModel = '${r['model'] ?? ''}';
       currentProvider = '${r['provider'] ?? ''}';
-      final out = <ModelOption>[];
-      for (final p in (r['providers'] as List)) {
-        if (p['authenticated'] == false) continue;
-        for (final m in (p['models'] as List? ?? [])) {
-          out.add(ModelOption('${p['slug']}', '${p['name'] ?? p['slug']}', '$m'));
-        }
-      }
-      _serverModels = out;
+      _serverModels = modelOptionsFromPayload(r);
       _applyModels();
     } catch (e) {
       AppLog.i.write('load_models', e);

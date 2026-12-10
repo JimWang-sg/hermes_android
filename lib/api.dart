@@ -203,6 +203,21 @@ class HermesApi {
     return Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
   }
 
+  /// Authenticated GET returning a decoded JSON object, with one re-login
+  /// retry. Used for server-authoritative catalogs (e.g. /api/model/options).
+  Future<Map<String, dynamic>> getJsonAuthed(String path) async {
+    Future<http.Response> get() => http
+        .get(Uri.parse('$baseUrl$path'), headers: _headers)
+        .timeout(_timeout);
+    var r = await get();
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      await login();
+      r = await get();
+    }
+    if (r.statusCode != 200) throw '请求失败（代码 ${r.statusCode}）';
+    return Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+  }
+
   /// Rename / archive / pin a stored session: the desktop sidebar's PATCH,
   /// one authoritative revision + receipt for all the sidebar flags.
   Future<void> mutateSessionRest(String id,

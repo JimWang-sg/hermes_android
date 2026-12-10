@@ -2546,6 +2546,7 @@ class _ModelSheetState extends State<ModelSheet> {
                             ),
                 ),
               ),
+              if (s.models.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                 child: DBtn(

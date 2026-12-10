@@ -7,6 +7,7 @@ import 'package:hermes_mobile/about.dart';
 import 'package:hermes_mobile/design.dart';
 import 'package:hermes_mobile/chat_links.dart' as app;
 import 'package:hermes_mobile/version.dart';
+import 'package:hermes_mobile/store.dart';
 
 void main() {
   test('release manifest: tag build number and APK asset', () {
@@ -46,11 +47,33 @@ void main() {
     expect(urls.length, 2);
   });
 
+  modelSyncTests();
   test('version constants match pubspec (single source contract)', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final m = RegExp(r'^version: (\d+\.\d+\.\d+)\+(\d+)$', multiLine: true).firstMatch(pubspec);
     expect(m, isNotNull);
     expect(m!.group(1), kAppVersion);
     expect(int.parse(m.group(2)!), kAppBuild);
+  });
+}
+
+// Model catalog must come straight from the server payload, with no manual
+// entries needed; unauthenticated/anonymous rows are skipped.
+
+void modelSyncTests() {
+  test('server model payload parses all authenticated models in order', () {
+    final opts = modelOptionsFromPayload({
+      'model': 'hy4flash-free',
+      'provider': 'workbuddy',
+      'providers': [
+        {'slug': 'workbuddy', 'name': 'WorkBuddy', 'authenticated': true, 'models': ['auto', 'hy4flash-free']},
+        {'slug': 'agnes', 'name': 'Agnes', 'authenticated': true, 'models': ['agnes-3.0-flash']},
+        {'slug': 'locked', 'authenticated': false, 'models': ['hidden-model']},
+      ],
+    });
+    expect(opts.map((o) => '${o.provider}/${o.model}').toList(), [
+      'workbuddy/auto', 'workbuddy/hy4flash-free', 'agnes/agnes-3.0-flash',
+    ]);
+    expect(opts.first.providerName, 'WorkBuddy');
   });
 }
