@@ -25,6 +25,7 @@ import 'version.dart';
 import 'bots.dart';
 import 'connections.dart';
 import 'design.dart';
+import 'log.dart';
 import 'glass.dart';
 import 'notify.dart';
 import 'background_connection.dart';
@@ -3079,6 +3080,43 @@ class _InlineImageState extends State<InlineImage> {
     _fetch();
   }
 
+  /// Fetch an absolute image URL. When the host is unreachable from the
+  /// phone (e.g. a retired public domain), retry the same file name on the
+  /// gateway's own file service so older links keep rendering.
+  Future<List<int>> _downloadWithFallback(Uri uri) async {
+    Future<List<int>?> once(Uri u) async {
+      try {
+        final r = await http.get(u).timeout(const Duration(seconds: 25));
+        if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) return r.bodyBytes;
+        AppLog.i.write('image_http', '${r.statusCode} $u');
+      } catch (e) {
+        AppLog.i.write('image_http', '$e $u');
+      }
+      return null;
+    }
+
+    var bytes = await once(uri);
+    if (bytes != null) return bytes;
+    final api = currentApi;
+    final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    if (api != null && name.isNotEmpty) {
+      // Same box as the gateway runs the LAN file service on :8765; the
+      // /files/<name> namespace maps to that server's root.
+      final host = Uri.tryParse(api.baseUrl)?.host ?? '';
+      for (final candidate in [
+        '${api.baseUrl}/files/$name',
+        if (host.isNotEmpty) 'http://$host:8765/$name',
+      ]) {
+        bytes = await once(Uri.parse(candidate));
+        if (bytes != null) {
+          AppLog.i.write('image_fallback', 'served $name via $candidate');
+          return bytes;
+        }
+      }
+    }
+    throw '图片加载失败：${uri.host}';
+  }
+
   Future<void> _fetch() async {
     final src = widget.source;
     setState(() => _busy = true);
@@ -3093,11 +3131,11 @@ class _InlineImageState extends State<InlineImage> {
         if (comma < 0) throw '图片数据无效';
         b = base64Decode(src.substring(comma + 1));
       } else {
-        final r = await http
-            .get(Uri.parse(src))
-            .timeout(const Duration(seconds: 60));
-        if (r.statusCode != 200) throw '下载失败（代码 ${r.statusCode}）';
-        b = r.bodyBytes;
+        final uri = Uri.tryParse(src);
+        if (uri == null || !(uri.scheme == 'http' || uri.scheme == 'https')) {
+          throw '不支持的图片地址';
+        }
+        b = await _downloadWithFallback(uri);
       }
       if (mounted) setState(() => _bytes = Uint8List.fromList(b));
     } catch (e) {
