@@ -3080,41 +3080,51 @@ class _InlineImageState extends State<InlineImage> {
     _fetch();
   }
 
-  /// Fetch an absolute image URL. When the host is unreachable from the
-  /// phone (e.g. a retired public domain), retry the same file name on the
-  /// gateway's own file service so older links keep rendering.
+  /// Fetch an absolute image URL. A dead public host (retired domain) must
+  /// not spin forever: try the gateway's own file services for the same file
+  /// name IN PARALLEL and take the first success. 10 s cap per attempt.
   Future<List<int>> _downloadWithFallback(Uri uri) async {
-    Future<List<int>?> once(Uri u) async {
-      try {
-        final r = await http.get(u).timeout(const Duration(seconds: 25));
-        if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) return r.bodyBytes;
-        AppLog.i.write('image_http', '${r.statusCode} $u');
-      } catch (e) {
-        AppLog.i.write('image_http', '$e $u');
-      }
-      return null;
-    }
-
-    var bytes = await once(uri);
-    if (bytes != null) return bytes;
-    final api = currentApi;
     final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
-    if (api != null && name.isNotEmpty) {
-      // Same box as the gateway runs the LAN file service on :8765; the
-      // /files/<name> namespace maps to that server's root.
-      final host = Uri.tryParse(api.baseUrl)?.host ?? '';
-      for (final candidate in [
-        '${api.baseUrl}/files/$name',
-        if (host.isNotEmpty) 'http://$host:8765/$name',
-      ]) {
-        bytes = await once(Uri.parse(candidate));
-        if (bytes != null) {
-          AppLog.i.write('image_fallback', 'served $name via $candidate');
-          return bytes;
+    final api = currentApi;
+    final base = api?.baseUrl ?? '';
+    final host = Uri.tryParse(base)?.host ?? '';
+    final candidates = <Uri>[
+      uri,
+      if (base.isNotEmpty && name.isNotEmpty) ...[
+        Uri.parse('$base/files/$name'),
+        Uri.parse('$base/$name'),
+        if (host.isNotEmpty) Uri.parse('http://$host:8765/$name'),
+        if (host.isNotEmpty) Uri.parse('http://$host:33302/$name'),
+      ],
+    ];
+
+    final first = Completer<List<int>>();
+    var pending = candidates.length;
+    final failures = <String>[];
+    for (final u in candidates) {
+      unawaited(() async {
+        try {
+          final r = await http.get(u).timeout(const Duration(seconds: 10));
+          if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
+            if (!first.isCompleted) {
+              first.complete(r.bodyBytes);
+              AppLog.i.write('image_ok', '${r.bodyBytes.length}B $u');
+            }
+            return;
+          }
+          failures.add('${r.statusCode} $u');
+        } catch (e) {
+          failures.add('$e $u');
+        } finally {
+          pending--;
+          if (pending == 0 && !first.isCompleted) {
+            AppLog.i.write('image_fail', failures.join(' | '));
+            first.completeError('图片加载失败：${uri.host}');
+          }
         }
-      }
+      }());
     }
-    throw '图片加载失败：${uri.host}';
+    return first.future;
   }
 
   Future<void> _fetch() async {
