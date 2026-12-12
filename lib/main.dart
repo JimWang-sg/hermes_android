@@ -3080,6 +3080,20 @@ class _InlineImageState extends State<InlineImage> {
     _fetch();
   }
 
+  /// A 302 to a login page also returns 200 with HTML — never feed that to
+  /// Image.memory (it decodes to nothing and leaves an empty box).
+  static bool _looksLikeImage(List<int> b) {
+    if (b.length < 12) return false;
+    final h = b;
+    if (h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47) return true; // PNG
+    if (h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF) return true; // JPEG
+    if (h[0] == 0x47 && h[1] == 0x49 && h[2] == 0x46) return true; // GIF
+    if (h[0] == 0x42 && h[1] == 0x4D) return true; // BMP
+    if (h[0] == 0x52 && h[1] == 0x49 && h[2] == 0x46 && h[3] == 0x46 &&
+        h[8] == 0x57 && h[9] == 0x45 && h[10] == 0x42 && h[11] == 0x50) return true; // WEBP
+    return false;
+  }
+
   /// Fetch an absolute image URL. A dead public host (retired domain) must
   /// not spin forever: try the gateway's own file services for the same file
   /// name IN PARALLEL and take the first success. 10 s cap per attempt.
@@ -3105,14 +3119,14 @@ class _InlineImageState extends State<InlineImage> {
       unawaited(() async {
         try {
           final r = await http.get(u).timeout(const Duration(seconds: 10));
-          if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
+          if (r.statusCode == 200 && _looksLikeImage(r.bodyBytes)) {
             if (!first.isCompleted) {
               first.complete(r.bodyBytes);
               AppLog.i.write('image_ok', '${r.bodyBytes.length}B $u');
             }
             return;
           }
-          failures.add('${r.statusCode} $u');
+          failures.add('${r.statusCode}/${r.headers['content-type'] ?? '?'} $u');
         } catch (e) {
           failures.add('$e $u');
         } finally {
@@ -3200,7 +3214,16 @@ class _InlineImageState extends State<InlineImage> {
           onTap: _openViewer,
           child: RepaintBoundary(
             child: Image.memory(_bytes!, gaplessPlayback: true,
-                width: widget.width, height: widget.height, fit: BoxFit.contain),
+                width: (widget.width ?? 0) > 0 ? widget.width : null,
+                height: (widget.height ?? 0) > 0 ? widget.height : null,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Container(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      ic(tb.PhotoOff.new, size: 24, color: D.muted),
+                      const SizedBox(height: 6),
+                      Text('图片无法解码', style: txt(12, color: D.muted)),
+                    ]))),
           ),
         ),
         Positioned(
