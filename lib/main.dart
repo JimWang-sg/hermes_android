@@ -782,46 +782,84 @@ class TopBar extends StatelessWidget {
               BotStatus(key: const ValueKey('bot-header-status'), working: store.botWorking(store.currentBot!)),
           ]),
         ),
-        if (store.sid != null)
+        if (store.sid != null) ...[
           _BarBtn(
-            icon: tb.DoorExit.new,
-            tooltip: '在手机端关闭会话',
+            icon: tb.Pencil.new,
+            tooltip: '修改会话标题',
+            tone: _BarTone.accent,
+            onPressed: () async {
+              final id = store.storedId;
+              if (id == null) return;
+              await showDDialog<bool>(
+                  context,
+                  (c) => _RenameSessionDialog(
+                        initial: store.title,
+                        onRename: (t) => store.renameSession(id, t),
+                      ));
+            },
+          ),
+          const SizedBox(width: 2),
+          _BarBtn(
+            icon: tb.CircleX.new,
+            tooltip: '关闭此会话',
             onPressed: () async {
               final ok = await showDDialog<bool>(context, (c) => DDialog(
-                  title: '在手机端关闭会话',
+                  title: '关闭此会话',
                   kind: DNoticeKind.warning,
                   body: '手机将不再持有该会话，你可以在桌面端打开它。对话已保存，可随时在此重新打开。',
                   actions: [
                     DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
-                    DBtn(label: '关闭', icon: tb.DoorExit.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
+                    DBtn(label: '关闭', icon: tb.CircleX.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
                   ],
-                ),
-              );
+                ));
               if (ok == true) store.closeSession();
             },
           ),
-        _BarBtn(icon: tb.Edit.new, tooltip: '新建会话', onPressed: store.newSession),
+        ],
       ]),
     );
   }
 }
 
-/// Flat 44px header button: no disc, so the title carries the bar.
+enum _BarTone { plain, accent }
+
+/// 38px rounded-square header button: a soft plate keeps the two actions
+/// visible against busy transcript content without a heavy disc.
 class _BarBtn extends StatelessWidget {
-  const _BarBtn({required this.icon, required this.tooltip, required this.onPressed});
+  const _BarBtn({required this.icon, required this.tooltip, required this.onPressed, this.tone = _BarTone.plain});
   final IconCtor icon;
   final String tooltip;
   final VoidCallback onPressed;
+  final _BarTone tone;
   @override
   Widget build(BuildContext context) => Tooltip(
         message: tooltip,
         child: dGlassTap(
           onTap: onPressed,
           label: tooltip,
-          width: 44,
-          height: 44,
-          clip: const CircleBorder(),
-          child: SizedBox(width: 44, height: 44, child: Center(child: ic(icon, size: 20, color: D.fg))),
+          width: 40,
+          height: 40,
+          clip: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: Center(
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: tone == _BarTone.accent
+                      ? D.accent.withValues(alpha: 0.14)
+                      : D.surfaceTop.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Center(
+                    child: ic(icon,
+                        size: 18,
+                        color: tone == _BarTone.accent ? D.accent : D.muted)),
+              ),
+            ),
+          ),
         ),
       );
 }
@@ -866,6 +904,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   String q = '';
   bool _bots = false; // Sessions tab (default) or Bots tab
   bool _footerOpen = false; // footer entries folded until tapped
+  bool _refreshing = false;
+  int _spin = 0; // each tap adds a quarter turn to the refresh glyph
   String? _connName;
 
   @override
@@ -877,6 +917,28 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         if (mounted) setState(() => _connName = act?.name);
       } catch (_) {}
     }();
+  }
+
+  /// Refresh with visible feedback: the glyph spins for the duration, then a
+  /// short toast confirms the list was reloaded.
+  Future<void> _doRefresh() async {
+    if (_refreshing) return;
+    H.fire(Hx.light);
+    setState(() {
+      _refreshing = true;
+      _spin++;
+    });
+    try {
+      await Future.wait([
+        widget.store.refreshSessions(),
+        widget.store.refreshActive(),
+        widget.store.refreshBots(),
+      ]);
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+    if (!mounted) return;
+    DFeedback.show(context, '会话列表已刷新');
   }
 
   /// Long-press housekeeping on a drawer row: rename, archive or delete, all
@@ -1129,15 +1191,18 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               child: Row(children: [
                 Expanded(child: Text('Hermes', textDirection: TextDirection.ltr, style: txt(22, weight: FontWeight.w700, height: 1.2))),
                 Tooltip(
-                  message: '刷新',
-                  child: DIconBtn(
-                    icon: tb.Refresh.new,
-                    size: 40,
-                    onPressed: () {
-                      store.refreshSessions();
-                      store.refreshActive();
-                      store.refreshBots();
-                    },
+                  message: _refreshing ? '正在刷新…' : '刷新',
+                  child: AnimatedRotation(
+                    turns: _spin.toDouble(),
+                    duration: const Duration(milliseconds: 450),
+                    curve: D.ease,
+                    child: DIconBtn(
+                      icon: tb.Refresh.new,
+                      size: 40,
+                      tint: _refreshing ? D.accent : null,
+                      haptic: Hx.light,
+                      onPressed: _doRefresh,
+                    ),
                   ),
                 ),
               ]),
