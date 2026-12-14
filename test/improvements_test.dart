@@ -48,6 +48,7 @@ void main() {
   });
 
   modelSyncTests();
+  pinOrderTests();
   test('version constants match pubspec (single source contract)', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final m = RegExp(r'^version: (\d+\.\d+\.\d+)\+(\d+)$', multiLine: true).firstMatch(pubspec);
@@ -75,5 +76,18 @@ void modelSyncTests() {
       'workbuddy/auto', 'workbuddy/hy4flash-free', 'agnes/agnes-3.0-flash',
     ]);
     expect(opts.first.providerName, 'WorkBuddy');
+  });
+}
+
+// Drawer pinning: pinned rows come first, stable inside each group.
+void pinOrderTests() {
+  test('orderSessions puts pinned first and keeps relative order', () {
+    SessionRow row(String id, {bool pinned = false}) =>
+        SessionRow(id, id, 'mobile', 0, 1, pinned: pinned);
+    final ordered = orderSessions([
+      row('a'), row('b', pinned: true), row('c'), row('d', pinned: true),
+    ]);
+    expect(ordered.map((s) => s.id).toList(), ['b', 'd', 'a', 'c']);
+    expect(row('x').copyWith(pinned: true).pinned, isTrue);
   });
 }

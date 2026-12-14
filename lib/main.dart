@@ -896,11 +896,17 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 DBtn(label: '删除', icon: tb.Trash.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop('delete')),
                 DBtn(label: '归档', icon: tb.Archive.new, kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop('archive')),
                 DBtn(label: '改名', icon: tb.Pencil.new, onPressed: () => Navigator.of(c).pop('rename')),
+                DBtn(
+                    label: r.pinned ? '取消置顶' : '置顶',
+                    icon: r.pinned ? tb.PinnedOff.new : tb.Pinned.new,
+                    onPressed: () => Navigator.of(c).pop('pin')),
               ],
             ),
       );
     if (act == null || !mounted) return;
-    if (act == 'rename') {
+    if (act == 'pin') {
+      await widget.store.pinSession(r.id, !r.pinned);
+    } else if (act == 'rename') {
       final initial = label == '未命名会话' ? '' : label;
       final ok = await showDDialog<bool>(context, (c) => _RenameSessionDialog(initial: initial, onRename: (t) => widget.store.renameSession(r.id, t)));
       if (ok == true && mounted) setState(() {});
@@ -1042,6 +1048,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           textDirection: TextDirection.ltr, style: txt(11.5, color: D.faint, height: 1.3)),
                     ]),
                   ),
+                  if (r.pinned) ...[
+                    const SizedBox(width: 6),
+                    ic(tb.Pinned.new, size: 13, color: D.accent),
+                  ],
                   if (act != null) ...[
                     const SizedBox(width: 10),
                     Container(

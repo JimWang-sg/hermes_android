@@ -76,7 +76,8 @@ class ActiveSession {
 }
 
 class SessionRow {
-  SessionRow(this.id, this.title, this.source, this.startedAt, this.count, {this.profile});
+  SessionRow(this.id, this.title, this.source, this.startedAt, this.count,
+      {this.profile, this.pinned = false});
   /// Hermes profile that owns the session (set for bot chats); null = the serve's own profile.
   final String? profile;
   final String id;
@@ -84,6 +85,19 @@ class SessionRow {
   final String source;
   final double startedAt;
   final int count;
+  final bool pinned;
+
+  SessionRow copyWith({String? title, bool? pinned}) => SessionRow(
+      id, title ?? this.title, source, startedAt, count,
+      profile: profile, pinned: pinned ?? this.pinned);
+}
+
+/// Pinned rows first, original order preserved inside each group.
+List<SessionRow> orderSessions(Iterable<SessionRow> rows) {
+  final list = rows.toList();
+  final pinned = list.where((s) => s.pinned).toList();
+  final rest = list.where((s) => !s.pinned).toList();
+  return [...pinned, ...rest];
 }
 
 class CommandEntry {
@@ -253,8 +267,15 @@ class HermesStore extends ChangeNotifier {
     loadingSessions = true;
     notifyListeners();
     try {
-      final r = await gw.call('session.list', {'limit': 200});
-      sessions = [
+      // REST list carries the sidebar flags (pinned/archived) the WS summary
+      // omits; fall back to the RPC only when the endpoint is unavailable.
+      Map<String, dynamic> r;
+      try {
+        r = await gw.api.getJsonAuthed('/api/sessions?limit=200&order=recent&archived=exclude');
+      } catch (_) {
+        r = Map<String, dynamic>.from(await gw.call('session.list', {'limit': 200}) as Map);
+      }
+      sessions = orderSessions([
         for (final s in (r['sessions'] as List))
           SessionRow(
             '${s['id']}',
@@ -266,8 +287,9 @@ class HermesStore extends ChangeNotifier {
             '${s['source'] ?? ''}',
             (s['started_at'] as num?)?.toDouble() ?? 0,
             (s['message_count'] as num?)?.toInt() ?? 0,
+            pinned: s['pinned'] == true,
           )
-      ];
+      ]);
     } catch (e) {
       AppLog.i.write('refresh_sessions', e);
       _flash('无法加载会话：$e');
@@ -977,6 +999,9 @@ class HermesStore extends ChangeNotifier {
         case 'archive':
           await gw.api.mutateSessionRest(id, requestId: rid(), expectedRevision: rev,
               archived: payload['archived'] as bool?);
+        case 'pin':
+          await gw.api.mutateSessionRest(id, requestId: rid(), expectedRevision: rev,
+              pinned: payload['pinned'] as bool?);
         case 'delete':
           await gw.api.deleteSessionRest(id, requestId: rid(), expectedRevision: rev,
               expectedGeneration: gen);
@@ -1002,7 +1027,8 @@ class HermesStore extends ChangeNotifier {
     sessions = [
       for (final s in sessions)
         if (s.id == id)
-          SessionRow(s.id, newTitle, s.source, s.startedAt, s.count, profile: s.profile)
+          SessionRow(s.id, newTitle, s.source, s.startedAt, s.count,
+              profile: s.profile, pinned: s.pinned)
         else
           s
     ];
@@ -1011,6 +1037,22 @@ class HermesStore extends ChangeNotifier {
       if (v != null) _views[id] = _SessionView(v.sid, newTitle, v.items, v.running, v.statusText);
       title = newTitle;
     }
+    notifyListeners();
+    return true;
+  }
+
+  /// Pin / unpin from the drawer. Same PATCH receipt as rename/archive;
+  /// the local list re-sorts immediately so the row jumps where it belongs.
+  Future<bool> pinSession(String id, bool pinned) async {
+    try {
+      await mutateSession(id, 'pin', {'pinned': pinned});
+    } catch (e) {
+      _flash(pinned ? '无法置顶：$e' : '无法取消置顶：$e');
+      return false;
+    }
+    sessions = orderSessions([
+      for (final s in sessions) if (s.id == id) s.copyWith(pinned: pinned) else s
+    ]);
     notifyListeners();
     return true;
   }
