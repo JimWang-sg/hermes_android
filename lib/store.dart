@@ -272,7 +272,17 @@ class HermesStore extends ChangeNotifier {
       final knownPinned = {for (final s in sessions) s.id: s.pinned};
       Map<String, dynamic> r;
       try {
-        r = await gw.api.getJsonAuthed('/api/sessions?limit=200&order=recent&archived=exclude');
+        // Server caps `limit` at 100 (422 above that). Page through to keep
+        // the same 200-row coverage the drawer had.
+        final page1 = await gw.api.getJsonAuthed(
+            '/api/sessions?limit=100&offset=0&order=recent&archived=exclude');
+        final rows = List<dynamic>.from(page1['sessions'] as List? ?? []);
+        if (rows.length == 100) {
+          final page2 = await gw.api.getJsonAuthed(
+              '/api/sessions?limit=100&offset=100&order=recent&archived=exclude');
+          rows.addAll(List<dynamic>.from(page2['sessions'] as List? ?? []));
+        }
+        r = {...page1, 'sessions': rows};
       } catch (e) {
         // The WS summary has no `pinned` field. Falling back must not wipe
         // known pins — otherwise tapping refresh visually unpins everything.
