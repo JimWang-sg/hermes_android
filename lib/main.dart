@@ -1223,7 +1223,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   }
 }
 
-class ChatView extends StatelessWidget {
+class ChatView extends StatefulWidget {
   const ChatView({super.key, required this.store, this.insets = EdgeInsets.zero});
   final HermesStore store;
 
@@ -1237,6 +1237,49 @@ class ChatView extends StatelessWidget {
   ];
 
   @override
+  State<ChatView> createState() => _ChatViewState();
+}
+
+class _ChatViewState extends State<ChatView> {
+  final _sc = ScrollController();
+  bool _stick = true; // follow the tail while the turn streams
+  String? _sid;
+
+  @override
+  void initState() {
+    super.initState();
+    _sc.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _sc.removeListener(_onScroll);
+    _sc.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_sc.hasClients) return;
+    final p = _sc.position;
+    _stick = p.pixels >= p.maxScrollExtent - 80;
+  }
+
+  void _follow() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_sc.hasClients) return;
+      if (_sid != widget.store.sid) {
+        _sid = widget.store.sid;
+        _stick = true;
+        _sc.jumpTo(_sc.position.maxScrollExtent);
+        return;
+      }
+      if (!_stick) return;
+      final max = _sc.position.maxScrollExtent;
+      if ((max - _sc.position.pixels).abs() > 1) _sc.jumpTo(max);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     // Loading, empty and transcript states cross-dissolve into each other.
     return AnimatedSwitcher(
@@ -1248,13 +1291,15 @@ class ChatView extends StatelessWidget {
     // The key must only change on a REAL view transition. Including the
     // transient `running` flag here made every turn start/stop (and every
     // active-list poll) cross-fade the whole transcript — visible flicker.
-        key: ValueKey(store.opening ? 'opening' : store.sid == null ? 'none' : store.items.isEmpty ? 'empty:${store.sid}' : 'chat:${store.sid}'),
+        key: ValueKey(widget.store.opening ? 'opening' : widget.store.sid == null ? 'none' : widget.store.items.isEmpty ? 'empty:${widget.store.sid}' : 'chat:${widget.store.sid}'),
         child: _body(context),
       ),
     );
   }
 
   Widget _body(BuildContext context) {
+    final store = widget.store;
+    final insets = widget.insets;
     if (store.opening) return const Center(child: CircularProgressIndicator(color: kPrimary));
     if (store.sid == null) {
       return Center(
@@ -1286,7 +1331,7 @@ class ChatView extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text('Hermes 运行在你的服务器上,带它的工具和文件。', textDirection: TextDirection.ltr, style: txt(14, color: D.muted)),
                 const SizedBox(height: 22),
-                for (final (icon, label) in _starters)
+                for (final (icon, label) in ChatView._starters)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: DSuggestion(icon: icon, label: label, onTap: () => store.requestDraft(label)),
@@ -1297,18 +1342,21 @@ class ChatView extends StatelessWidget {
         ),
       );
     }
-    final items = store.items.reversed.toList();
+    _follow();
+    // Oldest-first with a plain (non-reversed) list: when the running turn
+    // appends or grows, only the tail moves — the message being read keeps its
+    // offset instead of being dragged up every frame.
+    final items = store.items;
     final extra = store.running ? 1 : 0;
     return ListView.builder(
-      reverse: true,
-      // reverse: the first padding edge is the bottom (composer side).
+      controller: _sc,
       padding: EdgeInsets.fromLTRB(16, 12 + insets.top, 16, 12 + insets.bottom),
       itemCount: items.length + extra,
       itemBuilder: (context, i) {
-        if (extra == 1 && i == 0) return RunningLine(store: store);
-        final it = items[i - extra];
+        if (extra == 1 && i == items.length) return RunningLine(store: store);
+        final it = items[i];
         // Steps sit tight together; conversation turns get room to breathe.
-        final older = i - extra + 1 < items.length ? items[i - extra + 1] : null;
+        final older = i > 0 ? items[i - 1] : null;
         final step = it.kind == 'tool' || it.kind == 'thinking';
         final prevStep = older != null && (older.kind == 'tool' || older.kind == 'thinking');
         final gap = older == null ? 0.0 : (step && prevStep ? 0.0 : (it.kind == 'user' ? 18.0 : 10.0));
