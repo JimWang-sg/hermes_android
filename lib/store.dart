@@ -269,10 +269,14 @@ class HermesStore extends ChangeNotifier {
     try {
       // REST list carries the sidebar flags (pinned/archived) the WS summary
       // omits; fall back to the RPC only when the endpoint is unavailable.
+      final knownPinned = {for (final s in sessions) s.id: s.pinned};
       Map<String, dynamic> r;
       try {
         r = await gw.api.getJsonAuthed('/api/sessions?limit=200&order=recent&archived=exclude');
-      } catch (_) {
+      } catch (e) {
+        // The WS summary has no `pinned` field. Falling back must not wipe
+        // known pins — otherwise tapping refresh visually unpins everything.
+        AppLog.i.write('sessions_rest', e);
         r = Map<String, dynamic>.from(await gw.call('session.list', {'limit': 200}) as Map);
       }
       sessions = orderSessions([
@@ -287,7 +291,7 @@ class HermesStore extends ChangeNotifier {
             '${s['source'] ?? ''}',
             (s['started_at'] as num?)?.toDouble() ?? 0,
             (s['message_count'] as num?)?.toInt() ?? 0,
-            pinned: s['pinned'] == true,
+            pinned: s.containsKey('pinned') ? s['pinned'] == true : (knownPinned[s['id']] ?? false),
           )
       ]);
     } catch (e) {

@@ -49,6 +49,7 @@ void main() {
 
   modelSyncTests();
   pinOrderTests();
+  pinMergeTests();
   test('version constants match pubspec (single source contract)', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final m = RegExp(r'^version: (\d+\.\d+\.\d+)\+(\d+)$', multiLine: true).firstMatch(pubspec);
@@ -89,5 +90,16 @@ void pinOrderTests() {
     ]);
     expect(ordered.map((s) => s.id).toList(), ['b', 'd', 'a', 'c']);
     expect(row('x').copyWith(pinned: true).pinned, isTrue);
+  });
+}
+
+// Refresh through the WS fallback (no `pinned` field) must keep known pins.
+void pinMergeTests() {
+  test('missing pinned key preserves the previous state', () {
+    bool merge(Map<String, dynamic> row, bool? known) =>
+        row.containsKey('pinned') ? row['pinned'] == true : (known ?? false);
+    expect(merge({'id': 'a'}, true), isTrue);
+    expect(merge({'id': 'a', 'pinned': false}, true), isFalse);
+    expect(merge({'id': 'b'}, null), isFalse);
   });
 }
