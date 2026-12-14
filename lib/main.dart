@@ -865,6 +865,7 @@ class SessionsDrawer extends StatefulWidget {
 class _SessionsDrawerState extends State<SessionsDrawer> {
   String q = '';
   bool _bots = false; // Sessions tab (default) or Bots tab
+  bool _footerOpen = false; // footer entries folded until tapped
   String? _connName;
 
   @override
@@ -1211,16 +1212,50 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       ...rows.map(tile),
                     ]),
             ),
-            Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),
-            if (widget.onConnections != null)
-              footerBtn(tb.Server2.new, '网关与连接', widget.onConnections!, value: _connName),
-            footerBtn(tb.HelpCircle.new, '关于', () =>
-                showDDialog(context, (c) => ReleaseInfoDialog(baseUrl: widget.store.gw.api.baseUrl))),
-            if (widget.onBackground != null) footerBtn(tb.Bolt.new, '后台连接', widget.onBackground!),
-            Row(children: [
-              Expanded(child: footerBtn(tb.Logout.new, '退出登录', confirmLogout)),
-              const BioToggle(),
-            ]),
+            // The footer collapses to one line by default so the session list
+            // gets the vertical space; tap to unfold the four entries.
+            InkWell(
+              key: const ValueKey('drawer-footer-toggle'),
+              borderRadius: BorderRadius.circular(D.rSm),
+              onTap: () {
+                H.fire(Hx.light);
+                setState(() => _footerOpen = !_footerOpen);
+              },
+              child: Container(
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(children: [
+                  ic(tb.Dots.new, size: 18, color: D.muted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('更多', textDirection: TextDirection.ltr,
+                        style: txt(13.5, color: D.muted, weight: FontWeight.w500)),
+                  ),
+                  AnimatedRotation(
+                    turns: _footerOpen ? 0.5 : 0,
+                    duration: D.tIn,
+                    curve: D.ease,
+                    child: ic(tb.ChevronDown.new, size: 18, color: D.muted),
+                  ),
+                ]),
+              ),
+            ),
+            DReveal(
+              show: _footerOpen,
+              alignment: Alignment.topCenter,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),
+                if (widget.onConnections != null)
+                  footerBtn(tb.Server2.new, '网关与连接', widget.onConnections!, value: _connName),
+                footerBtn(tb.HelpCircle.new, '关于', () =>
+                    showDDialog(context, (c) => ReleaseInfoDialog(baseUrl: widget.store.gw.api.baseUrl))),
+                if (widget.onBackground != null) footerBtn(tb.Bolt.new, '后台连接', widget.onBackground!),
+                Row(children: [
+                  Expanded(child: footerBtn(tb.Logout.new, '退出登录', confirmLogout)),
+                  const BioToggle(),
+                ]),
+              ]),
+            ),
           ]),
         ),
       ),
