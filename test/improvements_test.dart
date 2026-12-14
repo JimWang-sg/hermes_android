@@ -50,6 +50,7 @@ void main() {
   modelSyncTests();
   pinOrderTests();
   pinMergeTests();
+  dedupeSessionRowsTests();
   test('version constants match pubspec (single source contract)', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final m = RegExp(r'^version: (\d+\.\d+\.\d+)\+(\d+)$', multiLine: true).firstMatch(pubspec);
@@ -101,5 +102,18 @@ void pinMergeTests() {
     expect(merge({'id': 'a'}, true), isTrue);
     expect(merge({'id': 'a', 'pinned': false}, true), isFalse);
     expect(merge({'id': 'b'}, null), isFalse);
+  });
+}
+
+// Paging with include_pinned repeats pinned rows; the drawer must show each once.
+void dedupeSessionRowsTests() {
+  test('dedupeSessionRows drops repeated ids and keeps order', () {
+    final rows = dedupeSessionRows([
+      {'id': 'a', 'pinned': true},
+      {'id': 'b', 'pinned': false},
+      {'id': 'a', 'pinned': true},
+      {'id': 'c', 'pinned': false},
+    ]);
+    expect(rows.map((r) => r['id']).toList(), ['a', 'b', 'c']);
   });
 }

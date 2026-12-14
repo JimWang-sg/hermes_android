@@ -92,6 +92,18 @@ class SessionRow {
       profile: profile, pinned: pinned ?? this.pinned);
 }
 
+/// The server's list back-fills pinned rows into every page, so paging can
+/// return the same session twice. Keep the first occurrence, drop repeats.
+List<Map<String, dynamic>> dedupeSessionRows(List<dynamic> rows) {
+  final seen = <String>{};
+  final out = <Map<String, dynamic>>[];
+  for (final raw in rows) {
+    final m = Map<String, dynamic>.from(raw as Map);
+    if (seen.add('${m['id']}')) out.add(m);
+  }
+  return out;
+}
+
 /// Pinned rows first, original order preserved inside each group.
 List<SessionRow> orderSessions(Iterable<SessionRow> rows) {
   final list = rows.toList();
@@ -289,8 +301,11 @@ class HermesStore extends ChangeNotifier {
         AppLog.i.write('sessions_rest', e);
         r = Map<String, dynamic>.from(await gw.call('session.list', {'limit': 200}) as Map);
       }
+      // include_pinned back-fills pinned rows into every page, so paging
+      // returns them twice — dedupe by id before building the list.
+      final unique = dedupeSessionRows(r['sessions'] as List);
       sessions = orderSessions([
-        for (final s in (r['sessions'] as List))
+        for (final s in unique)
           SessionRow(
             '${s['id']}',
             ((s['title'] as String?)?.trim().isNotEmpty ?? false)

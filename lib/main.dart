@@ -1200,10 +1200,16 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           padding: const EdgeInsets.only(top: 48),
                           child: Center(child: Text(q.isEmpty ? '没有会话' : '无结果', textDirection: dDirOf(q.isEmpty ? '没有会话' : '无结果'), style: txt(13.5, color: D.muted))),
                         ),
-                      // The server orders by last activity; the row shows when the
-                      // session began, so the list is labelled by activity, not by date.
-                      if (rows.isNotEmpty) DSection('最近'),
-                      ...rows.map(tile),
+                      // Pinned rows get their own section on top; the recent list
+                      // below never repeats them.
+                      if (rows.any((r) => r.pinned)) ...[
+                        const DSection('置顶'),
+                        ...rows.where((r) => r.pinned).map(tile),
+                      ],
+                      if (rows.any((r) => !r.pinned)) ...[
+                        const DSection('最近'),
+                        ...rows.where((r) => !r.pinned).map(tile),
+                      ],
                     ]),
             ),
             Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),
