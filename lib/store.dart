@@ -284,15 +284,22 @@ class HermesStore extends ChangeNotifier {
       final knownPinned = {for (final s in sessions) s.id: s.pinned};
       Map<String, dynamic> r;
       try {
-        // Server caps `limit` at 100 (422 above that). Page through to keep
-        // the same 200-row coverage the drawer had.
+        // Server caps `limit` at 100 (422 above that). Page through the WHOLE
+        // list (was 2 pages = 200 rows): the drawer search is client-side, so a
+        // truncated window made matches silently vanish and made "select all +
+        // delete" look like it left rows behind.
         final page1 = await gw.api.getJsonAuthed(
             '/api/sessions?limit=100&offset=0&order=recent&archived=exclude');
         final rows = List<dynamic>.from(page1['sessions'] as List? ?? []);
-        if (rows.length == 100) {
-          final page2 = await gw.api.getJsonAuthed(
-              '/api/sessions?limit=100&offset=100&order=recent&archived=exclude');
-          rows.addAll(List<dynamic>.from(page2['sessions'] as List? ?? []));
+        final total = page1['total'] is int ? page1['total'] as int : rows.length;
+        final cap = total > 2000 ? 2000 : total;
+        for (var offset = 100; offset < cap && rows.isNotEmpty; offset += 100) {
+          final page = await gw.api.getJsonAuthed(
+              '/api/sessions?limit=100&offset=$offset&order=recent&archived=exclude');
+          final got = List<dynamic>.from(page['sessions'] as List? ?? []);
+          if (got.isEmpty) break;
+          rows.addAll(got);
+          if (got.length < 100) break;
         }
         r = {...page1, 'sessions': rows};
       } catch (e) {
@@ -1159,6 +1166,7 @@ class HermesStore extends ChangeNotifier {
     sessions.removeWhere((s) => done.contains(s.id));
     active.removeWhere((a) => done.contains(a.id) || done.contains(a.key));
     notifyListeners();
+    if (failed.isNotEmpty) await refreshSessions();
     return failed;
   }
 
@@ -1188,6 +1196,7 @@ class HermesStore extends ChangeNotifier {
       title = '新建会话';
     }
     notifyListeners();
+    if (failed.isNotEmpty) await refreshSessions();
     return failed;
   }
 

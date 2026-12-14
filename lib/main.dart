@@ -1101,12 +1101,24 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     };
     if (!mounted) return;
     setState(() {
-      _selMode = false;
-      _sel.clear();
+      if (failed.isEmpty) {
+        _selMode = false;
+        _sel.clear();
+      } else {
+        // Keep only the rows that refused so they can be retried; the list is
+        // re-read from the server, so anything still there is really still there.
+        _sel
+          ..clear()
+          ..addAll(failed);
+      }
     });
     final okCount = n - failed.length;
     final verb = action == 'pin' ? '置顶' : action == 'archive' ? '归档' : '删除';
-    DFeedback.show(context, failed.isEmpty ? '已$verb $okCount 个会话' : '已$verb $okCount 个，${failed.length} 个失败');
+    DFeedback.show(
+        context,
+        failed.isEmpty
+            ? '已$verb $okCount 个会话'
+            : '已$verb $okCount 个，${failed.length} 个未能$verb，已保留勾选');
   }
 
   @override
