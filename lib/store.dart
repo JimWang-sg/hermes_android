@@ -1111,7 +1111,7 @@ class HermesStore extends ChangeNotifier {
   /// Delete a stored conversation from the drawer (retires it on the gateway).
   Future<bool> deleteSession(String id) async {
     try {
-      await mutateSession(id, 'delete', {});
+      await _deleteOne(id);
     } catch (e) {
       _flash('无法删除：$e');
       return false;
@@ -1176,7 +1176,7 @@ class HermesStore extends ChangeNotifier {
     final failed = <String>[];
     for (final id in ids) {
       try {
-        await mutateSession(id, 'delete', {});
+        await _deleteOne(id);
       } catch (_) {
         failed.add(id);
       }
@@ -1198,6 +1198,24 @@ class HermesStore extends ChangeNotifier {
     notifyListeners();
     if (failed.isNotEmpty) await refreshSessions();
     return failed;
+  }
+
+  /// REST delete refuses some rows the store still lists (e.g. an API-server
+  /// session the gateway's authority has no binding for). The gateway's own
+  /// session.delete removes the row directly, so retry through it before
+  /// telling the user the delete failed.
+  Future<void> _deleteViaGateway(String id) async {
+    final r = await gw.call('session.delete', {'session_id': id});
+    if (r is Map && r['deleted'] != null) return;
+    throw '服务器未删除该会话';
+  }
+
+  Future<void> _deleteOne(String id) async {
+    try {
+      await mutateSession(id, 'delete', {});
+    } catch (_) {
+      await _deleteViaGateway(id);
+    }
   }
 
   Future<void> interrupt() async {

@@ -996,7 +996,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               DBtn(label: '删除', icon: tb.Trash.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
             ],
           ));
-      if (ok == true) await widget.store.deleteSession(r.id);
+      if (ok == true) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        await widget.store.deleteSession(r.id);
+      }
     }
   }
 
@@ -1093,6 +1096,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       if (ok != true || !mounted) return;
     }
     H.fire(Hx.light);
+    // The confirm dialog hands focus back to the search field (and its IME) on
+    // dismiss; drop it before the rows disappear so the keyboard stays down.
+    FocusManager.instance.primaryFocus?.unfocus();
     final store = widget.store;
     final failed = switch (action) {
       'pin' => await store.pinSessions(ids, true),
@@ -1344,6 +1350,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       size: 40,
                       active: _selMode,
                       onPressed: () => setState(() {
+                        // Drop the search box's focus so the keyboard does not
+                        // stay up over the list while picking rows.
+                        FocusManager.instance.primaryFocus?.unfocus();
                         _selMode = !_selMode;
                         _sel.clear();
                       }),
