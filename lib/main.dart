@@ -906,6 +906,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   bool _footerOpen = false; // footer entries folded until tapped
   bool _refreshing = false;
   int _spin = 0; // each tap adds a quarter turn to the refresh glyph
+  bool _selMode = false; // multi-select: tap toggles, actions apply in bulk
+  final Set<String> _sel = {};
   String? _connName;
 
   @override
@@ -998,6 +1000,115 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     }
   }
 
+  /// Footer swapped in while multi-select is on: a select-all toggle plus the
+  /// three bulk actions, disabled until something is picked.
+  Widget _selBar(List<SessionRow> rows) {
+    final n = _sel.length;
+    final all = rows.isNotEmpty && _sel.length == rows.length;
+    final none = n == 0;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),
+      Row(children: [
+        Expanded(
+          child: Text('已选 $n 项', textDirection: dDirOf('已选 $n 项'),
+              style: txt(12.5, color: D.muted, weight: FontWeight.w500)),
+        ),
+        DBtn(
+          label: all ? '取消全选' : '全选',
+          kind: DBtnKind.ghost,
+          dense: true,
+          onPressed: rows.isEmpty
+              ? null
+              : () => setState(() {
+                    if (all) {
+                      _sel.clear();
+                    } else {
+                      _sel.addAll(rows.map((r) => r.id));
+                    }
+                  }),
+        ),
+      ]),
+      Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 2),
+        child: Row(children: [
+          Expanded(
+            child: DBtn(
+              label: '置顶',
+              icon: tb.Pinned.new,
+              kind: DBtnKind.outline,
+              dense: true,
+              onPressed: none ? null : () => _bulkAction('pin'),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: DBtn(
+              label: '归档',
+              icon: tb.Archive.new,
+              kind: DBtnKind.outline,
+              dense: true,
+              onPressed: none ? null : () => _bulkAction('archive'),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: DBtn(
+              label: '删除',
+              icon: tb.Trash.new,
+              kind: DBtnKind.danger,
+              dense: true,
+              onPressed: none ? null : () => _bulkAction('delete'),
+            ),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
+  /// Applies a bulk action to the current selection. Archive and delete are
+  /// destructive, so they confirm first with the count.
+  Future<void> _bulkAction(String action) async {
+    final ids = _sel.toList();
+    if (ids.isEmpty) return;
+    final n = ids.length;
+    if (action == 'archive' || action == 'delete') {
+      final ok = await showDDialog<bool>(
+          context,
+          (c) => DDialog(
+                title: action == 'delete' ? '删除 $n 个会话' : '归档 $n 个会话',
+                kind: action == 'delete' ? DNoticeKind.warning : DNoticeKind.info,
+                body: action == 'delete'
+                    ? '选中的 $n 个会话将从服务器永久删除，无法恢复。'
+                    : '选中的 $n 个会话将从列表中隐藏，历史仍保留在服务器上。',
+                actions: [
+                  DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+                  DBtn(
+                      label: action == 'delete' ? '删除' : '归档',
+                      icon: action == 'delete' ? tb.Trash.new : tb.Archive.new,
+                      kind: action == 'delete' ? DBtnKind.danger : DBtnKind.fill,
+                      haptic: action == 'delete' ? Hx.heavy : null,
+                      onPressed: () => Navigator.of(c).pop(true)),
+                ],
+              ));
+      if (ok != true || !mounted) return;
+    }
+    H.fire(Hx.light);
+    final store = widget.store;
+    final failed = switch (action) {
+      'pin' => await store.pinSessions(ids, true),
+      'archive' => await store.archiveSessions(ids),
+      _ => await store.deleteSessions(ids),
+    };
+    if (!mounted) return;
+    setState(() {
+      _selMode = false;
+      _sel.clear();
+    });
+    final okCount = n - failed.length;
+    final verb = action == 'pin' ? '置顶' : action == 'archive' ? '归档' : '删除';
+    DFeedback.show(context, failed.isEmpty ? '已$verb $okCount 个会话' : '已$verb $okCount 个，${failed.length} 个失败');
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -1075,30 +1186,53 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     /// with the old 进行中的会话 section — running sessions are rows here).
     Widget tile(SessionRow r) {
       final on = r.id == store.storedId;
+      final picked = _sel.contains(r.id);
       final act = store.activeFor(r.id);
       final busy = act?.busy == true;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 1),
         child: Material(
-          color: on ? D.surfaceTop.withValues(alpha: 0.55) : Colors.transparent,
+          color: picked
+              ? D.accent.withValues(alpha: 0.14)
+              : (on ? D.surfaceTop.withValues(alpha: 0.55) : Colors.transparent),
           borderRadius: BorderRadius.circular(D.rMd),
           child: InkWell(
             borderRadius: BorderRadius.circular(D.rMd),
-            onTap: () => open(r),
-            onLongPress: () => _sessionActions(r),
+            onTap: () {
+              if (_selMode) {
+                setState(() => picked ? _sel.remove(r.id) : _sel.add(r.id));
+                return;
+              }
+              open(r);
+            },
+            onLongPress: () {
+              if (_selMode) {
+                setState(() => picked ? _sel.remove(r.id) : _sel.add(r.id));
+                return;
+              }
+              _sessionActions(r);
+            },
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 40),
               child: Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(8, 5, 12, 5),
                 child: Row(children: [
-                  AnimatedContainer(
-                    duration: D.tIn,
-                    curve: D.ease,
-                    width: 3,
-                    height: on ? 20 : 0,
-                    decoration: BoxDecoration(color: D.accent, borderRadius: BorderRadius.circular(D.rPill)),
-                  ),
-                  const SizedBox(width: 9),
+                  if (_selMode)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ic(picked ? tb.SquareCheckFilled.new : tb.Square.new,
+                          size: 20, color: picked ? D.accent : D.faint),
+                    )
+                  else ...[
+                    AnimatedContainer(
+                      duration: D.tIn,
+                      curve: D.ease,
+                      width: 3,
+                      height: on ? 20 : 0,
+                      decoration: BoxDecoration(color: D.accent, borderRadius: BorderRadius.circular(D.rPill)),
+                    ),
+                    const SizedBox(width: 9),
+                  ],
                   // Title and the source/time caption share one line so the
                   // drawer fits roughly half again as many sessions.
                   Expanded(
@@ -1190,6 +1324,21 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               padding: const EdgeInsets.fromLTRB(6, 2, 2, 10),
               child: Row(children: [
                 Expanded(child: Text('Hermes', textDirection: TextDirection.ltr, style: txt(22, weight: FontWeight.w700, height: 1.2))),
+                if (!_bots) ...[
+                  Tooltip(
+                    message: _selMode ? '退出多选' : '多选',
+                    child: DIconBtn(
+                      icon: _selMode ? tb.X.new : tb.ListCheck.new,
+                      size: 40,
+                      active: _selMode,
+                      onPressed: () => setState(() {
+                        _selMode = !_selMode;
+                        _sel.clear();
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                ],
                 Tooltip(
                   message: _refreshing ? '正在刷新…' : '刷新',
                   child: AnimatedRotation(
@@ -1214,7 +1363,11 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 decoration: BoxDecoration(color: D.surfaceHi.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(D.rPill)),
                 child: Row(children: [
                   tabBtn('会话', tb.Messages.new, !_bots, () => setState(() => _bots = false)),
-                  tabBtn('机器人', tb.Robot.new, _bots, () => setState(() => _bots = true)),
+                  tabBtn('机器人', tb.Robot.new, _bots, () => setState(() {
+                        _bots = true;
+                        _selMode = false;
+                        _sel.clear();
+                      })),
                 ]),
               ),
             ),
@@ -1277,6 +1430,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       ...rows.map(tile),
                     ]),
             ),
+            if (_selMode)
+              _selBar(rows)
+            else ...[
             // The footer collapses to one line by default so the session list
             // gets the vertical space; tap to unfold the four entries.
             InkWell(
@@ -1321,6 +1477,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 ]),
               ]),
             ),
+            ],
           ]),
         ),
       ),

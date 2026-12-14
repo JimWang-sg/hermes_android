@@ -1126,6 +1126,71 @@ class HermesStore extends ChangeNotifier {
     return true;
   }
 
+  /// Bulk pin/unpin: one mutate per id (each has its own revision fence),
+  /// then a single re-sort. Returns the ids that failed so the UI can say so.
+  Future<List<String>> pinSessions(Iterable<String> ids, bool pinned) async {
+    final failed = <String>[];
+    for (final id in ids) {
+      try {
+        await mutateSession(id, 'pin', {'pinned': pinned});
+      } catch (_) {
+        failed.add(id);
+      }
+    }
+    final done = ids.where((id) => !failed.contains(id)).toSet();
+    sessions = orderSessions([
+      for (final s in sessions) done.contains(s.id) ? s.copyWith(pinned: pinned) : s
+    ]);
+    notifyListeners();
+    return failed;
+  }
+
+  /// Bulk archive: rows leave the drawer list, history stays on the gateway.
+  Future<List<String>> archiveSessions(Iterable<String> ids) async {
+    final failed = <String>[];
+    for (final id in ids) {
+      try {
+        await mutateSession(id, 'archive', {'archived': true});
+      } catch (_) {
+        failed.add(id);
+      }
+    }
+    final done = ids.where((id) => !failed.contains(id)).toSet();
+    sessions.removeWhere((s) => done.contains(s.id));
+    active.removeWhere((a) => done.contains(a.id) || done.contains(a.key));
+    notifyListeners();
+    return failed;
+  }
+
+  /// Bulk delete: permanent on the gateway, so the open chat backs out if it
+  /// was one of the removed rows.
+  Future<List<String>> deleteSessions(Iterable<String> ids) async {
+    final failed = <String>[];
+    for (final id in ids) {
+      try {
+        await mutateSession(id, 'delete', {});
+      } catch (_) {
+        failed.add(id);
+      }
+    }
+    final done = ids.where((id) => !failed.contains(id)).toSet();
+    sessions.removeWhere((s) => done.contains(s.id));
+    active.removeWhere((a) => done.contains(a.id) || done.contains(a.key));
+    for (final id in done) {
+      _views.remove(id);
+    }
+    if (storedId != null && done.contains(storedId)) {
+      storedId = null;
+      sid = null;
+      items.clear();
+      pending = null;
+      running = false;
+      title = '新建会话';
+    }
+    notifyListeners();
+    return failed;
+  }
+
   Future<void> interrupt() async {
     if (sid == null) return;
     await gw.call('session.interrupt', {'session_id': sid}).catchError((_) => null);
