@@ -1024,27 +1024,32 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             onTap: () => open(r),
             onLongPress: () => _sessionActions(r),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 52),
+              constraints: const BoxConstraints(minHeight: 40),
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 12, 8),
+                padding: const EdgeInsetsDirectional.fromSTEB(8, 5, 12, 5),
                 child: Row(children: [
                   AnimatedContainer(
                     duration: D.tIn,
                     curve: D.ease,
                     width: 3,
-                    height: on ? 22 : 0,
+                    height: on ? 20 : 0,
                     decoration: BoxDecoration(color: D.accent, borderRadius: BorderRadius.circular(D.rPill)),
                   ),
                   const SizedBox(width: 9),
+                  // Title and the source/time caption share one line so the
+                  // drawer fits roughly half again as many sessions.
                   Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Text(r.title.isEmpty ? '未命名会话' : r.title,
+                    child: Row(children: [
+                      Flexible(
+                        child: Text(r.title.isEmpty ? '未命名会话' : r.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: _dirOf(r.title),
+                            style: txt(14, weight: on ? FontWeight.w600 : FontWeight.w400, height: 1.3)),
+                      ),
+                      const SizedBox(width: 8),
+                      Text('${_sourceLabel(r.source)} · ${_when(r.startedAt)}',
                           maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textDirection: _dirOf(r.title),
-                          style: txt(14, weight: on ? FontWeight.w600 : FontWeight.w400, height: 1.35)),
-                      const SizedBox(height: 2),
-                      Text('${_sourceLabel(r.source)}  ·  started ${_when(r.startedAt)}',
                           textDirection: TextDirection.ltr, style: txt(11.5, color: D.faint, height: 1.3)),
                     ]),
                   ),
@@ -1200,16 +1205,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           padding: const EdgeInsets.only(top: 48),
                           child: Center(child: Text(q.isEmpty ? '没有会话' : '无结果', textDirection: dDirOf(q.isEmpty ? '没有会话' : '无结果'), style: txt(13.5, color: D.muted))),
                         ),
-                      // Pinned rows get their own section on top; the recent list
-                      // below never repeats them.
-                      if (rows.any((r) => r.pinned)) ...[
-                        const DSection('置顶'),
-                        ...rows.where((r) => r.pinned).map(tile),
-                      ],
-                      if (rows.any((r) => !r.pinned)) ...[
-                        const DSection('最近'),
-                        ...rows.where((r) => !r.pinned).map(tile),
-                      ],
+                      // No section headers: pinned rows sort to the top (marked
+                      // with the pin glyph) and the rest follow by recency, so
+                      // the drawer shows more sessions per screen.
+                      ...rows.map(tile),
                     ]),
             ),
             Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),

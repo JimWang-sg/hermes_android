@@ -822,15 +822,16 @@ class DInput extends StatelessWidget {
 
 /// Section header inside the sidebar.
 class DSection extends StatelessWidget {
-  const DSection(this.title, {super.key, this.trailing});
+  const DSection(this.title, {super.key, this.trailing, this.dense = false});
 
   final String title;
   final Widget? trailing;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 20, 12, 6),
+      padding: dense ? const EdgeInsets.fromLTRB(12, 10, 12, 3) : const EdgeInsets.fromLTRB(12, 20, 12, 6),
       child: Row(children: [
         Expanded(
           child: Text(title, textDirection: dDirOf(title), style: txt(12, color: D.faint, weight: FontWeight.w600, height: 1.3)),
