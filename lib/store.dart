@@ -213,7 +213,10 @@ class HermesStore extends ChangeNotifier {
       if (sid != null && !_loading && !opening) _reconcileRunning(mine);
       // The 4 s poll must not rebuild the whole transcript when nothing
       // observable changed (recreating every message's link spans/images).
-      final fp = active.map((a) => '${a.id}:${a.status}:${a.busy}:${a.lastActive.round()}').join('|');
+      // lastActive alone is not observable (it only re-sorts): leaving it out
+      // stops a live session's heartbeat from rebuilding the whole screen every
+      // 4 s, which read as the transcript flashing while typing.
+      final fp = active.map((a) => '${a.id}:${a.status}:${a.busy}').join('|');
       if (fp == _activeFingerprint) return;
       _activeFingerprint = fp;
       notifyListeners();
@@ -531,24 +534,55 @@ class HermesStore extends ChangeNotifier {
     return botIsWorking(b, liveBusy: live);
   }
 
+  String _botsSig(List<BotInfo> list) => list
+      .map((b) => '${b.name}|${b.title}|${b.color.value}|${b.pinned}|${b.hidden}|'
+          '${b.canonicalId}|${b.resolvedId}|${b.preview}|${b.lastActive}|${b.workerActiveAt}|${b.sessionActiveAt}')
+      .join('\n');
+
+  String _botsFingerprint = '';
+
   Future<void> refreshBots() async {
     if (!connected) return;
-    loadingBots = bots.isEmpty;
-    notifyListeners();
+    // This runs every 6 s for the Bot View's live dots. It must stay silent
+    // when nothing changed: an unconditional notifyListeners() rebuilt the
+    // whole app (transcript included) every cycle, which reads as a flash
+    // while the user is typing.
+    var changed = false;
+    if (loadingBots != bots.isEmpty) {
+      loadingBots = bots.isEmpty;
+      changed = true;
+    }
+    if (changed) notifyListeners();
     try {
       final r = await gw.call('profiles.list', {});
-      bots = parseBots(r is Map ? r['profiles'] : null);
-      botsError = null;
-      for (final b in bots) {
+      final next = parseBots(r is Map ? r['profiles'] : null);
+      for (final b in next) {
         for (final id in [b.canonicalId, b.resolvedId]) {
           if (id != null && id.isNotEmpty && b.name != 'default') _sessionProfiles[id] = b.name;
         }
       }
+      final sig = _botsSig(next);
+      if (sig != _botsFingerprint) {
+        _botsFingerprint = sig;
+        bots = next;
+        changed = true;
+      }
+      if (botsError != null) {
+        botsError = null;
+        changed = true;
+      }
     } catch (e) {
-      botsError = '无法加载机器人：$e';
+      final msg = '无法加载机器人：$e';
+      if (botsError != msg) {
+        botsError = msg;
+        changed = true;
+      }
     }
-    loadingBots = false;
-    notifyListeners();
+    if (loadingBots) {
+      loadingBots = false;
+      changed = true;
+    }
+    if (changed) notifyListeners();
   }
 
   /// Open a bot's canonical Bot Chat (find it by exact title, create it if the
@@ -1335,25 +1369,35 @@ class HermesStore extends ChangeNotifier {
 
   /// Poll the session's process registry and subagent list. Single-flight: a
   /// slow poll must never stack behind the next timer tick.
+  String _bgSig() => background
+      .map((b) => '${b.id}|${b.kind}|${b.title}|${b.subtitle}|${b.state.name}|'
+          '${b.detail.length}|${b.toolCount}|${b.model}|${b.exitCode}')
+      .join('\n');
+
   Future<void> refreshBackground() async {
     final id = _sid;
     if (id == null || _bgBusy) return;
     _bgBusy = true;
+    var changed = false;
     try {
       final results = await Future.wait([
         gw.call('process.list', {'session_id': id}),
         gw.call('subagent.list', {'session_id': id}),
       ]);
       if (_sid != id) return;
+      final before = _bgSig();
       _reconcileProcesses((results[0] as Map?)?['processes'] as List? ?? const []);
       _reconcileSubagents((results[1] as Map?)?['subagents'] as List? ?? const []);
+      changed = _bgSig() != before;
     } catch (_) {
       // Transient socket loss, or a backend without these RPCs: keep the
       // event-fed rows and let the next poll retry.
     } finally {
       _bgBusy = false;
     }
-    notifyListeners();
+    // Same story as refreshBots: a 6 s poll that changed nothing must not
+    // rebuild the transcript.
+    if (changed) notifyListeners();
   }
 
   void _reconcileProcesses(List rows) {
