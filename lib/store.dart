@@ -649,7 +649,7 @@ class HermesStore extends ChangeNotifier {
       final transcript = gw.api
           .sessionMessages(row.id, profile: profile)
           .then<List<Map<String, dynamic>>?>((v) => v, onError: (Object _) => null);
-      final r = await gw.call('session.resume', {'session_id': row.id, 'source': 'mobile', 'omit_messages': true, 'profile': ?profile},
+      final r = await gw.call('session.resume', {'session_id': row.id, 'source': 'gui', 'omit_messages': true, 'profile': ?profile},
           const Duration(seconds: 60));
       if (gen != _openGen) return;
       // Live frames from before this snapshot are already in it.
@@ -661,7 +661,7 @@ class HermesStore extends ChangeNotifier {
         next = chatItemsFromRest(rows);
       } else {
         // A serve without the REST transcript route: the old full resume.
-        final full = await gw.call('session.resume', {'session_id': row.id, 'source': 'mobile', 'profile': ?profile}, const Duration(seconds: 120));
+        final full = await gw.call('session.resume', {'session_id': row.id, 'source': 'gui', 'profile': ?profile}, const Duration(seconds: 120));
         if (gen != _openGen) return;
         next = chatItemsFromResume(full['messages'] as List?);
       }
@@ -714,7 +714,7 @@ class HermesStore extends ChangeNotifier {
     title = '新建会话';
     notifyListeners();
     try {
-      final r = await gw.call('session.create', {'source': 'mobile'});
+      final r = await gw.call('session.create', {'source': 'gui'});
       sid = '${r['session_id']}';
       storedId = r['stored_session_id'] as String?;
       _applyInfo((r['info'] as Map?)?.cast<String, dynamic>());

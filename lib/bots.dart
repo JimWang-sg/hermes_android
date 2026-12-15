@@ -232,7 +232,7 @@ Future<CanonicalChat> resolveCanonicalChat(BotRpc rpc, BotInfo bot) async {
     'title': kBotChatTitle,
     'hidden': true,
     'follow_profile_config': true,
-    'source': 'mobile',
+    'source': 'gui',
   });
   final stored = res is Map ? '${res['stored_session_id'] ?? ''}' : '';
   final runtime = res is Map ? '${res['session_id'] ?? ''}' : '';
