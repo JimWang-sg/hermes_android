@@ -621,6 +621,9 @@ class HermesStore extends ChangeNotifier {
     final cached = _views.remove(row.id);
     if (cached != null) _views[row.id] = cached;
     storedId = row.id;
+    // The previous session's info (model, execution_generation, …) must not
+    // leak into this one: a stale generation would fence our own steer.
+    info = {};
     pending = null;
     _loading = true;
     _held.clear();
@@ -788,9 +791,19 @@ class HermesStore extends ChangeNotifier {
     }
     notifyListeners();
     try {
-      final result = await gw.call(steer ? 'session.steer' : 'prompt.submit',
-          {'session_id': sessionId, 'text': payload});
-      if (steer && (result is! Map || result['status'] != 'queued')) throw '指引未被接受';
+      // session.steer is fenced to the running execution: the gateway requires
+      // an int `execution_generation` and answers invalid_params without it
+      // (that is what made the 指引 button always fail). session.info carries
+      // the current generation for every turn.
+      final gen = info['execution_generation'];
+      final result = await gw.call(steer ? 'session.steer' : 'prompt.submit', {
+        'session_id': sessionId,
+        'text': payload,
+        if (steer && gen is int) 'execution_generation': gen,
+      });
+      // 'rejected' means the turn ended (or moved to a generation we no longer
+      // hold): the text stays in the composer so the user can send it instead.
+      if (steer && (result is! Map || result['status'] != 'queued')) throw '本轮已结束或无法加入，请直接发送';
       if (steer && sid == sessionId) _flash('已指引');
       return true;
     } catch (e) {

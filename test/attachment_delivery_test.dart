@@ -227,6 +227,17 @@ void main() {
     );
   }
 
+  test('steer carries the execution generation from session.info', () async {
+    // The gateway fences session.steer to the running execution and answers
+    // invalid_params when execution_generation is missing.
+    store.info = {'execution_generation': 7};
+    store.running = true;
+    expect(await store.steer('along this line'), isTrue);
+    final steer = gw.calls.lastWhere((c) => c.method == 'session.steer');
+    expect(steer.params['execution_generation'], 7);
+    expect(steer.params['text'], 'along this line');
+  });
+
   test(
     'uploading draft refuses all actions without consuming text or files',
     () async {
