@@ -1043,12 +1043,20 @@ class HermesStore extends ChangeNotifier {
   Future<void> closeSession() async {
     final id = sid;
     if (id == null) return;
-    try {
-      await gw.call('session.close', {'session_id': id});
-      _flash('会话已在手机端关闭,现在可以从桌面打开');
-    } catch (e) {
-      _flash('无法关闭会话：$e');
-      return;
+    // Only a session with work still running server-side needs the gateway's
+    // session.close (to release our hold). An idle chat is just a view: exit
+    // locally, and never fail on a backend that has no session.close at all.
+    final busy = running || runningBackground > 0;
+    if (busy) {
+      try {
+        await gw.call('session.close', {'session_id': id});
+      } catch (e) {
+        if (!'$e'.contains('unknown method')) {
+          _flash('无法关闭会话：$e');
+          return;
+        }
+        // No session.close on this backend: fall through to the local exit.
+      }
     }
     if (storedId != null) _views.remove(storedId);
     sid = null;
@@ -1058,6 +1066,7 @@ class HermesStore extends ChangeNotifier {
     queued.clear();
     pending = null;
     running = false;
+    _flash(busy ? '已退出会话，后台任务仍在服务器运行' : '已退出会话');
     refreshActive();
     notifyListeners();
   }

@@ -806,7 +806,7 @@ class TopBar extends StatelessWidget {
               final ok = await showDDialog<bool>(context, (c) => DDialog(
                   title: '关闭此会话',
                   kind: DNoticeKind.warning,
-                  body: '手机将不再持有该会话，你可以在桌面端打开它。对话已保存，可随时在此重新打开。',
+                  body: '手机将退出该会话，对话已保存，可随时重新打开；正在运行的后台任务不受影响。',
                   actions: [
                     DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
                     DBtn(label: '关闭', icon: tb.CircleX.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
