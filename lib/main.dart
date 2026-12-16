@@ -383,6 +383,19 @@ class _LoginPageState extends State<LoginPage> {
       busy = true;
       error = null;
     });
+    // 手机端登录必须通过指纹/生物识别验证（设备不支持时照常登录）。
+    if (await canUseBiometric()) {
+      if (!await biometricCheck()) {
+        if (mounted) {
+          setState(() {
+            busy = false;
+            usingId = null;
+            error = '需要指纹验证才能登录';
+          });
+        }
+        return;
+      }
+    }
     final base = Connections.normalizeUrl(url.text);
     final a = HermesApi(base, user.text.trim(), pass.text)..connId = of ?? usingId;
     try {
@@ -2049,11 +2062,37 @@ class _ComposerState extends State<Composer> {
   Duration elapsed = Duration.zero;
   Timer? ticker;
 
+  /// The session whose draft is in [ctl]; a change means the user switched chats.
+  String? _draftKey;
+
   @override
   void initState() {
     super.initState();
-    ctl.addListener(() => setState(() {}));
-    widget.store.addListener(_takeDraft);
+    ctl.addListener(_onText);
+    widget.store.addListener(_onStore);
+    _loadDraft();
+  }
+
+  void _onText() {
+    setState(() {});
+    if (_draftKey == widget.store.draftKey) widget.store.saveDraft(ctl.text);
+  }
+
+  /// Each session keeps its own draft: switching chats swaps the text instead of
+  /// carrying the previous session's draft into the new one.
+  void _loadDraft() {
+    final k = widget.store.draftKey;
+    _draftKey = k;
+    final d = widget.store.currentDraft;
+    if (ctl.text != d) {
+      ctl.value = TextEditingValue(text: d, selection: TextSelection.collapsed(offset: d.length));
+    }
+  }
+
+  void _onStore() {
+    if (!mounted) return;
+    if (widget.store.draftKey != _draftKey) _loadDraft();
+    _takeDraft();
   }
 
   /// A suggestion chip filled the composer: place it, focus nothing, send nothing.
@@ -2067,7 +2106,7 @@ class _ComposerState extends State<Composer> {
 
   @override
   void dispose() {
-    widget.store.removeListener(_takeDraft);
+    widget.store.removeListener(_onStore);
     ticker?.cancel();
     rec.dispose();
     ctl.dispose();
@@ -2177,7 +2216,7 @@ class _ComposerState extends State<Composer> {
         onDismiss: store.dismissBackground,
       ),
       DReveal(
-        show: store.queued.isNotEmpty,
+        show: store.currentQueue.isNotEmpty,
         child: DGlass(
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           pad: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -2187,29 +2226,29 @@ class _ComposerState extends State<Composer> {
             Row(children: [
               ic(tb.Clock.new, size: 15),
               const SizedBox(width: 7),
-              Expanded(child: Text('已排队（${store.queued.length}）', textDirection: dDirOf('已排队（${store.queued.length}）'), style: txt(12.5, weight: FontWeight.w600))),
+              Expanded(child: Text('已排队（${store.currentQueue.length}）', textDirection: dDirOf('已排队（${store.currentQueue.length}）'), style: txt(12.5, weight: FontWeight.w600))),
               if (!store.running)
                 DIconBtn(
                   icon: tb.Refresh.new, size: 28, tooltip: '重发队列',
                   onPressed: store.submitting ? null : store.retryQueue,
                 ),
             ]),
-            for (var i = 0; i < store.queued.length; i++)
+            for (final item in store.currentQueue)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
                     Expanded(
-                      child: Text(store.queued[i].text.isEmpty ? '附件' : store.queued[i].text,
+                      child: Text(item.text.isEmpty ? '附件' : item.text,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          textDirection: _dirOf(store.queued[i].text),
+                          textDirection: _dirOf(item.text),
                           style: txt(12.5, color: D.muted)),
                     ),
                     const SizedBox(width: 6),
-                    DIconBtn(icon: tb.X.new, size: 26, onPressed: () => store.unqueue(i)),
+                    DIconBtn(icon: tb.X.new, size: 26, onPressed: () => store.unqueue(item)),
                   ]),
-                  for (final file in store.queued[i].files)
+                  for (final file in item.files)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: MediaCard(path: file.path, compact: true),

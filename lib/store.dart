@@ -244,6 +244,11 @@ class HermesStore extends ChangeNotifier {
   bool opening = false;
   String statusText = '';
   Map<String, dynamic> info = {};
+
+  /// Running execution's generation. `session.resume` returns it at the top level (not inside
+  /// `info`), and every execution-stamped event frame carries it; session.steer and
+  /// session.interrupt reject a call without it (invalid_params).
+  int? execGen;
   PendingRequest? pending;
   String? toast;
 
@@ -254,6 +259,26 @@ class HermesStore extends ChangeNotifier {
 
   bool submitting = false;
   final queued = <QueuedTurn>[];
+
+  /// Queued turns that belong to the open session only: a queue entry belongs to
+  /// the session it was queued in and must never show up in another chat.
+  List<QueuedTurn> get currentQueue =>
+      sid == null ? const <QueuedTurn>[] : queued.where((q) => q.sessionId == sid).toList(growable: false);
+
+  /// Per-session composer drafts, keyed by the durable session id (falls back to
+  /// the live id while a session is still being created).
+  final drafts = <String, String>{};
+  String get draftKey => storedId ?? sid ?? '';
+  String get currentDraft => drafts[draftKey] ?? '';
+  void saveDraft(String text) {
+    final k = draftKey;
+    if (k.isEmpty) return;
+    if (text.isEmpty) {
+      drafts.remove(k);
+    } else {
+      drafts[k] = text;
+    }
+  }
   final attachments = <Attachment>[]; // current composer draft
 
   bool get connected => gw.state == LinkState.connected;
@@ -495,7 +520,7 @@ class HermesStore extends ChangeNotifier {
     final key = storedId, id = sid;
     if (key == null || id == null || opening) return;
     _views.remove(key);
-    _views[key] = _SessionView(id, title, List.of(items), running, statusText);
+    _views[key] = _SessionView(id, title, List.of(items), running, statusText, execGen);
     while (_views.length > 12) {
       _views.remove(_views.keys.first);
     }
@@ -635,6 +660,7 @@ class HermesStore extends ChangeNotifier {
         ..addAll(cached.items);
       running = cached.running;
       statusText = cached.statusText;
+      execGen = cached.execGen;
       opening = false;
     } else {
       title = row.title;
@@ -667,6 +693,7 @@ class HermesStore extends ChangeNotifier {
       }
       final isRunning = r['running'] == true;
       if (isRunning) appendInflight(next, r['inflight']);
+      execGen = (r['execution_generation'] as num?)?.toInt();
       sid = '${r['session_id']}';
       items
         ..clear()
@@ -716,6 +743,7 @@ class HermesStore extends ChangeNotifier {
     try {
       final r = await gw.call('session.create', {'source': 'gui'});
       sid = '${r['session_id']}';
+      execGen = (r['execution_generation'] as num?)?.toInt();
       storedId = r['stored_session_id'] as String?;
       _applyInfo((r['info'] as Map?)?.cast<String, dynamic>());
       unawaited(refreshBackground());
@@ -795,12 +823,17 @@ class HermesStore extends ChangeNotifier {
       // an int `execution_generation` and answers invalid_params without it
       // (that is what made the 指引 button always fail). session.info carries
       // the current generation for every turn.
-      final gen = info['execution_generation'];
+      final gen = execGen;
+      if (steer && gen == null) throw '会话状态未同步，请重新打开会话后再试';
       final result = await gw.call(steer ? 'session.steer' : 'prompt.submit', {
         'session_id': sessionId,
         'text': payload,
-        if (steer && gen is int) 'execution_generation': gen,
+        if (steer) 'execution_generation': gen,
       });
+      // prompt.submit's admission receipt carries the new turn's generation.
+      if (!steer && result is Map && result['execution_generation'] is int) {
+        execGen = result['execution_generation'] as int;
+      }
       // 'rejected' means the turn ended (or moved to a generation we no longer
       // hold): the text stays in the composer so the user can send it instead.
       if (steer && (result is! Map || result['status'] != 'queued')) throw '本轮已结束或无法加入，请直接发送';
@@ -959,9 +992,8 @@ class HermesStore extends ChangeNotifier {
 
   Future<bool> enqueue(String text) => _sendDraft(text.trim(), steer: false, queue: true);
 
-  void unqueue(int i) {
-    if (i < 0 || i >= queued.length) return;
-    queued.removeAt(i);
+  void unqueue(QueuedTurn t) {
+    if (!queued.remove(t)) return;
     notifyListeners();
   }
 
@@ -975,8 +1007,16 @@ class HermesStore extends ChangeNotifier {
 
   Future<void> _drainQueue() async {
     if (queued.isEmpty || sid == null || running || submitting || _draining != null) return;
-    final next = queued.first;
-    if (next.sessionId != sid) return;
+    // Only the open session's own queued turns drain; another session's queue
+    // must not block this one nor be submitted into it.
+    QueuedTurn? next;
+    for (final q in queued) {
+      if (q.sessionId == sid) {
+        next = q;
+        break;
+      }
+    }
+    if (next == null) return;
     _draining = next;
     var accepted = false;
     try {
@@ -1126,7 +1166,7 @@ class HermesStore extends ChangeNotifier {
     ];
     if (storedId == id) {
       final v = _views[id];
-      if (v != null) _views[id] = _SessionView(v.sid, newTitle, v.items, v.running, v.statusText);
+      if (v != null) _views[id] = _SessionView(v.sid, newTitle, v.items, v.running, v.statusText, v.execGen);
       title = newTitle;
     }
     notifyListeners();
@@ -1276,7 +1316,8 @@ class HermesStore extends ChangeNotifier {
 
   Future<void> interrupt() async {
     if (sid == null) return;
-    await gw.call('session.interrupt', {'session_id': sid}).catchError((_) => null);
+    await gw.call('session.interrupt', {'session_id': sid, if (execGen != null) 'execution_generation': execGen})
+        .catchError((_) => null);
   }
 
   void answer(Object? result) {
@@ -1606,6 +1647,7 @@ class HermesStore extends ChangeNotifier {
       return;
     }
     _lastEventAt = clock();
+    if (e['execution_generation'] is int) execGen = e['execution_generation'] as int;
     switch (type) {
       case 'agent.terminal.output':
         _appendOutput('${payload['process_id'] ?? ''}', '${payload['chunk'] ?? ''}');
@@ -1836,12 +1878,13 @@ final _attachToken = RegExp(r'''@(?:image|file):(?:`([^`\n]+)`|"([^"\n]+)"|'([^'
 
 /// A session's rendered chat kept across switches.
 class _SessionView {
-  _SessionView(this.sid, this.title, this.items, this.running, this.statusText);
+  _SessionView(this.sid, this.title, this.items, this.running, this.statusText, this.execGen);
   final String sid;
   final String title;
   final List<ChatItem> items;
   bool running;
   String statusText;
+  int? execGen;
 }
 
 /// Chat items from `session.resume`'s server-projected `messages`.

@@ -45,7 +45,9 @@ void main() {
   late HermesStore store;
   setUp(() {
     gw = RecordingGateway();
-    store = HermesStore(gw)..sid = 'session-a';
+    store = HermesStore(gw)
+      ..sid = 'session-a'
+      ..execGen = 1;
   });
   tearDown(() {
     store.dispose();
@@ -227,15 +229,49 @@ void main() {
     );
   }
 
-  test('steer carries the execution generation from session.info', () async {
-    // The gateway fences session.steer to the running execution and answers
-    // invalid_params when execution_generation is missing.
-    store.info = {'execution_generation': 7};
+  test(
+    'steer carries the execution generation from the resume snapshot and event frames',
+    () async {
+      // The gateway fences session.steer to the running execution and answers
+      // invalid_params when execution_generation is missing. The generation is
+      // top-level in session.resume (never inside `info`) and rides every
+      // execution-stamped event frame.
+      gw.handler = (method, params) async {
+        if (method == 'session.resume') {
+          return {
+            'session_id': 'rt-a',
+            'running': true,
+            'execution_generation': 7,
+            'info': {'model': 'm1'},
+            'messages': [],
+          };
+        }
+        return gw.response(method, params);
+      };
+      await store.openSession(SessionRow('a', 'A', '', 0, 2));
+      expect(await store.steer('along this line'), isTrue);
+      var steer = gw.calls.lastWhere((c) => c.method == 'session.steer');
+      expect(steer.params['execution_generation'], 7);
+      expect(steer.params['text'], 'along this line');
+
+      gw.events.add({
+        'type': 'turn.start',
+        'session_id': 'rt-a',
+        'execution_generation': 9,
+        'payload': {},
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(await store.steer('next line'), isTrue);
+      steer = gw.calls.lastWhere((c) => c.method == 'session.steer');
+      expect(steer.params['execution_generation'], 9);
+    },
+  );
+
+  test('steer without a known generation asks to reopen instead of sending', () async {
+    store.execGen = null;
     store.running = true;
-    expect(await store.steer('along this line'), isTrue);
-    final steer = gw.calls.lastWhere((c) => c.method == 'session.steer');
-    expect(steer.params['execution_generation'], 7);
-    expect(steer.params['text'], 'along this line');
+    expect(await store.steer('along this line'), isFalse);
+    expect(gw.calls.where((c) => c.method == 'session.steer'), isEmpty);
   });
 
   test(

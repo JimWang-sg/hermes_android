@@ -14,6 +14,7 @@ void main() {
         final gw = RecordingGateway();
         final store = HermesStore(gw)
           ..sid = 'session-a'
+          ..execGen = 1
           ..running = action != 'send';
         addTearDown(store.dispose);
         await store.attach('photo.png', [1]);
