@@ -249,6 +249,11 @@ class HermesStore extends ChangeNotifier {
   /// `info`), and every execution-stamped event frame carries it; session.steer and
   /// session.interrupt reject a call without it (invalid_params).
   int? execGen;
+
+  /// The session's CAS revision: `session.mutate` must present it as
+  /// `expected_revision`. Read from `session.resume` (top level) and from
+  /// execution-stamped event frames that carry it.
+  int? revision;
   PendingRequest? pending;
   String? toast;
 
@@ -694,6 +699,7 @@ class HermesStore extends ChangeNotifier {
       final isRunning = r['running'] == true;
       if (isRunning) appendInflight(next, r['inflight']);
       execGen = (r['execution_generation'] as num?)?.toInt();
+      revision = (r['revision'] as num?)?.toInt() ?? ((r['info'] is Map) ? ((r['info'] as Map)['revision'] as num?)?.toInt() : null) ?? revision;
       sid = '${r['session_id']}';
       items
         ..clear()
@@ -744,6 +750,7 @@ class HermesStore extends ChangeNotifier {
       final r = await gw.call('session.create', {'source': 'gui'});
       sid = '${r['session_id']}';
       execGen = (r['execution_generation'] as num?)?.toInt();
+      revision = (r['revision'] as num?)?.toInt() ?? revision;
       storedId = r['stored_session_id'] as String?;
       _applyInfo((r['info'] as Map?)?.cast<String, dynamic>());
       unawaited(refreshBackground());
@@ -953,6 +960,9 @@ class HermesStore extends ChangeNotifier {
   }) async {
     final target = sid;
     if (target == null) return false;
+    // A model pick is the revision-fenced `session.mutate` operation: the gateway
+    // refuses `config.set` for `model` with `use_session_mutation_model`.
+    if (key == 'model') return _setModel(value, confirm);
     try {
       final params = <String, dynamic>{'session_id': target, 'key': key, 'value': value};
       var r = await gw.call('config.set', params);
@@ -983,6 +993,98 @@ class HermesStore extends ChangeNotifier {
       if (key == 'reasoning') info['reasoning_effort'] = value;
       if (r is Map && r['warning'] != null) _flash('${r['warning']}');
       notifyListeners();
+      return true;
+    } catch (e) {
+      _flash('无法更改：$e');
+      return false;
+    }
+  }
+
+  String _newRequestId() {
+    final r = Random.secure();
+    return List<int>.generate(16, (_) => r.nextInt(256)).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// Change the session's model through `session.mutate` (operation `model`).
+  /// The CAS tuple (`expected_revision`, `expected_generation`) comes from a fresh
+  /// `session.resume` snapshot, as the desktop client does. A guarded target
+  /// (cost / data policy / large context) answers `confirmation_required` with a
+  /// one-time `confirm` token that is re-sent in the payload once the owner accepts.
+  Future<bool> _setModel(String value, Future<bool> Function(String message)? confirm) async {
+    final target = sid;
+    if (target == null) return false;
+    final parts = value.split(' --provider ');
+    final model = parts.first.trim();
+    final provider = parts.length > 1 ? parts[1].trim() : '';
+    if (model.isEmpty) return false;
+    final base = <String, dynamic>{'model': model, if (provider.isNotEmpty) 'provider': provider};
+
+    Future<Map<String, dynamic>?> snapshot() async {
+      final r = await gw.call('session.resume', {'session_id': target, 'omit_messages': true});
+      if (r is! Map) return null;
+      final rev = (r['revision'] as num?) ?? revision;
+      if (rev == null) return null;
+      final gen = r['execution_generation'];
+      if (rev is num) revision = rev.toInt();
+      return {
+        'revision': rev.toInt(),
+        'generation': gen is num ? gen.toInt() : execGen,
+        if (gen is num) ...{'execution_generation': gen.toInt()},
+        if (r['info'] is Map) 'info': r['info'],
+      };
+    }
+
+    Map<String, dynamic> body(Map<String, dynamic> snap, String token) => {
+          'session_id': target,
+          'request_id': _newRequestId(),
+          'expected_revision': snap['revision'],
+          'expected_generation': snap['generation'],
+          'operation': 'model',
+          'payload': {...base, if (token.isNotEmpty) 'confirm': token},
+        };
+
+    try {
+      var snap = await snapshot();
+      if (snap == null || snap['generation'] == null) {
+        _flash('会话状态未同步，请重新打开会话后再试');
+        return false;
+      }
+      if (snap['execution_generation'] is int) execGen = snap['execution_generation'] as int;
+      var r = await gw.call('session.mutate', body(snap, ''));
+      if (sid != target) return false;
+      if (r is Map && r['status'] == 'confirmation_required' && r['confirm'] is String) {
+        final message = '${r['confirm_message'] ?? '更换模型需要确认。'}';
+        if (confirm == null) {
+          _flash(message);
+          return false;
+        }
+        final accepted = await confirm(message);
+        if (!accepted || sid != target) return false;
+        snap = await snapshot();
+        if (snap == null || snap['generation'] == null) {
+          _flash('会话状态未同步，请重新打开会话后再试');
+          return false;
+        }
+        if (snap['execution_generation'] is int) execGen = snap['execution_generation'] as int;
+        r = await gw.call('session.mutate', body(snap, r['confirm'] as String));
+        if (sid != target) return false;
+        if (r is Map && r['status'] == 'confirmation_required') {
+          _flash('服务器未接受确认，模型未变更。');
+          return false;
+        }
+      }
+      if (r is Map) {
+        if (r['status'] == 'noop') {
+          if (r['note'] is String) _flash(r['note'] as String);
+        } else {
+          if (r['model'] is String && (r['model'] as String).isNotEmpty) currentModel = r['model'] as String;
+          if (r['provider'] is String) currentProvider = r['provider'] as String;
+          info['model'] = currentModel;
+          if (currentProvider.isNotEmpty) info['provider'] = currentProvider;
+        }
+      }
+      notifyListeners();
+      await refreshInfo();
       return true;
     } catch (e) {
       _flash('无法更改：$e');
@@ -1648,6 +1750,7 @@ class HermesStore extends ChangeNotifier {
     }
     _lastEventAt = clock();
     if (e['execution_generation'] is int) execGen = e['execution_generation'] as int;
+    if (e['revision'] is int) revision = e['revision'] as int;
     switch (type) {
       case 'agent.terminal.output':
         _appendOutput('${payload['process_id'] ?? ''}', '${payload['chunk'] ?? ''}');
