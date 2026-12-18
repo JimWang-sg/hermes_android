@@ -56,7 +56,7 @@ String? parseSha256Sums(String content, String fileName) {
 /// string) decides the offer. Downloads are checked against the release's
 /// SHA256SUMS.txt before the installer is launched.
 class ReleaseInfoDialog extends StatefulWidget {
-  const ReleaseInfoDialog({required this.baseUrl});
+  const ReleaseInfoDialog({super.key, required this.baseUrl});
   final String baseUrl;
   @override
   State<ReleaseInfoDialog> createState() => ReleaseInfoDialogState();
@@ -255,7 +255,7 @@ class _LogDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<int>(
       valueListenable: AppLog.i.revision,
-      builder: (context, _, __) {
+      builder: (context, _, _) {
         final lines = AppLog.i.snapshot();
         return Dialog(
           backgroundColor: Colors.transparent,

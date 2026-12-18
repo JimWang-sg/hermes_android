@@ -84,23 +84,23 @@ class H {
 
   /// Turn finished: two soft taps.
   static Future<void> success() async {
-    HapticFeedback.lightImpact();
+    unawaited(HapticFeedback.lightImpact());
     await Future.delayed(const Duration(milliseconds: 90));
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
   }
 
   /// Something failed: a firm double knock.
   static Future<void> error() async {
-    HapticFeedback.heavyImpact();
+    unawaited(HapticFeedback.heavyImpact());
     await Future.delayed(const Duration(milliseconds: 110));
-    HapticFeedback.heavyImpact();
+    unawaited(HapticFeedback.heavyImpact());
   }
 
   /// Needs your attention (approval / question).
   static Future<void> attention() async {
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
     await Future.delayed(const Duration(milliseconds: 140));
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
   }
 }
 
@@ -1394,7 +1394,7 @@ class _DElapsedState extends State<DElapsed> {
 /// Compact duration, always Latin digits: 8秒、1分04秒。
 String dSeconds(num s) {
   final n = s.round();
-  if (n < 60) return '${n}秒';
+  if (n < 60) return '$n秒';
   return '${n ~/ 60}分${(n % 60).toString().padLeft(2, '0')}秒';
 }
 

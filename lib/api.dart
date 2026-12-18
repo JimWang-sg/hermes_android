@@ -1,4 +1,3 @@
-import 'log.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -226,12 +225,12 @@ class HermesApi {
     final body = <String, dynamic>{
       'request_id': requestId,
       'expected_revision': expectedRevision,
-      if (expectedGeneration != null) 'expected_generation': expectedGeneration,
-      if (title != null) 'title': title,
-      if (archived != null) 'archived': archived,
-      if (pinned != null) 'pinned': pinned,
-      if (hidden != null) 'hidden': hidden,
-      if (unread != null) 'unread': unread,
+      'expected_generation': ?expectedGeneration,
+      'title': ?title,
+      'archived': ?archived,
+      'pinned': ?pinned,
+      'hidden': ?hidden,
+      'unread': ?unread,
     };
     final r = await _patchAuthed('/api/sessions/${Uri.encodeComponent(id)}', body);
     if (r.statusCode != 200) {

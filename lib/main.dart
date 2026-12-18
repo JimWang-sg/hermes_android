@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:gal/gal.dart';
@@ -21,7 +20,6 @@ import 'package:video_player/video_player.dart';
 import 'about.dart';
 import 'api.dart';
 import 'chat_links.dart';
-import 'version.dart';
 import 'bots.dart';
 import 'connections.dart';
 import 'design.dart';
@@ -75,7 +73,7 @@ Future<void> main() async {
     statusBarIconBrightness: Brightness.light,
   ));
   runApp(const HermesApp());
-  Notify.i.init();
+  unawaited(Notify.i.init());
 }
 
 ShadColorScheme _scheme() => const ShadColorScheme(
@@ -181,7 +179,7 @@ class _BootState extends State<Boot> {
       locked = bio;
       ready = true;
     });
-    if (bio) _unlock();
+    if (bio) unawaited(_unlock());
   }
 
   Future<void> _unlock() async {
@@ -576,6 +574,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    store.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       unawaited(gw.ensureHealthy());
     }
@@ -612,7 +611,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await gw.ensureHealthy();
     if (!mounted || gw.state != LinkState.connected) return;
     Notify.i.tapped.value = null;
-    if (id != store.storedId) store.openSession(SessionRow(id, '', '', 0, 0));
+    if (id != store.storedId) unawaited(store.openSession(SessionRow(id, '', '', 0, 0)));
     scaffoldKey.currentState?.closeDrawer();
   }
 
@@ -836,7 +835,7 @@ class TopBar extends StatelessWidget {
                     DBtn(label: '关闭', icon: tb.CircleX.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
                   ],
                 ));
-              if (ok == true) store.closeSession();
+              if (ok == true) unawaited(store.closeSession());
             },
           ),
         ],
@@ -1708,7 +1707,7 @@ class _MessageTileState extends State<MessageTile> {
   void _snack(String t) => DFeedback.show(context, t);
 
   void _copy(String t) {
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
     Clipboard.setData(ClipboardData(text: t));
     _snack('已复制');
   }
@@ -2143,7 +2142,7 @@ class _ComposerState extends State<Composer> {
     final path = '${dir.path}/hermes-${DateTime.now().millisecondsSinceEpoch}.m4a';
     await rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, sampleRate: 16000, numChannels: 1, bitRate: 48000),
         path: path);
-    HapticFeedback.mediumImpact();
+    unawaited(HapticFeedback.mediumImpact());
     setState(() {
       recording = true;
       elapsed = Duration.zero;
@@ -2199,7 +2198,7 @@ class _ComposerState extends State<Composer> {
         _say('${f.name} 超过 25 MB');
         continue;
       }
-      widget.store.attach(f.name, await f.readAsBytes());
+      unawaited(widget.store.attach(f.name, await f.readAsBytes()));
     }
   }
 
@@ -3292,7 +3291,7 @@ class _VideoCardState extends State<VideoCard> {
         await ctrl.initialize();
         await ctrl.play();
       } catch (_) {
-        ctrl.dispose();
+        unawaited(ctrl.dispose());
         if (mounted) {
           setState(() {
             _loading = false;
@@ -3302,7 +3301,7 @@ class _VideoCardState extends State<VideoCard> {
         return;
       }
       if (!mounted) {
-        ctrl.dispose();
+        unawaited(ctrl.dispose());
         return;
       }
       ctrl.addListener(_onTick);
@@ -3481,7 +3480,9 @@ class _InlineImageState extends State<InlineImage> {
     if (h[0] == 0x47 && h[1] == 0x49 && h[2] == 0x46) return true; // GIF
     if (h[0] == 0x42 && h[1] == 0x4D) return true; // BMP
     if (h[0] == 0x52 && h[1] == 0x49 && h[2] == 0x46 && h[3] == 0x46 &&
-        h[8] == 0x57 && h[9] == 0x45 && h[10] == 0x42 && h[11] == 0x50) return true; // WEBP
+        h[8] == 0x57 && h[9] == 0x45 && h[10] == 0x42 && h[11] == 0x50) {
+      return true; // WEBP
+    }
     return false;
   }
 
@@ -3608,7 +3609,7 @@ class _InlineImageState extends State<InlineImage> {
                 width: (widget.width ?? 0) > 0 ? widget.width : null,
                 height: (widget.height ?? 0) > 0 ? widget.height : null,
                 fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => Container(
+                errorBuilder: (_, _, _) => Container(
                     padding: const EdgeInsets.all(10),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       ic(tb.PhotoOff.new, size: 24, color: D.muted),

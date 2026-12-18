@@ -99,7 +99,7 @@ Future<void> openChatLink(BuildContext context, String url) async {
 /// Download an APK in-app (progress dialog) and launch the system installer
 /// through the same FileProvider grant the updater uses.
 class ApkProgressDialog extends StatefulWidget {
-  const ApkProgressDialog({required this.url, required this.name});
+  const ApkProgressDialog({super.key, required this.url, required this.name});
   final String url;
   final String name;
   @override
@@ -201,7 +201,7 @@ class ApkProgressDialogState extends State<ApkProgressDialog> {
 
 /// The system browser refused a link: offer the URL verbatim, copyable.
 class LinkFallbackDialog extends StatelessWidget {
-  const LinkFallbackDialog({required this.url});
+  const LinkFallbackDialog({super.key, required this.url});
   final String url;
   @override
   Widget build(BuildContext context) {

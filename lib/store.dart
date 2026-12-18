@@ -288,14 +288,42 @@ class HermesStore extends ChangeNotifier {
 
   bool get connected => gw.state == LinkState.connected;
 
+  /// Foreground flag driven by the app lifecycle. Polls keep their 4-6s
+  /// cadence only while the app is on screen; in the background each timer
+  /// fires once every [_backgroundEvery] ticks (20-30s), since the persistent
+  /// connection service would otherwise poll non-stop with the screen off.
+  bool foreground = true;
+  static const _backgroundEvery = 5;
+
+  void setForeground(bool on) {
+    if (foreground == on) return;
+    foreground = on;
+    if (on) {
+      refreshActive();
+      refreshBots();
+      if (sid != null && !opening) unawaited(refreshBackground());
+    }
+  }
+
   void _onLink() {
     if (gw.state == LinkState.connected) {
       refreshSessions();
       refreshActive();
       refreshBots();
-      _botsTimer ??= Timer.periodic(const Duration(seconds: 6), (_) => refreshBots());
-      _activeTimer ??= Timer.periodic(const Duration(seconds: 4), (_) => refreshActive());
+      var botsTick = 0;
+      _botsTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
+        botsTick++;
+        if (foreground || botsTick % _backgroundEvery == 0) refreshBots();
+      });
+      var activeTick = 0;
+      _activeTimer ??= Timer.periodic(const Duration(seconds: 4), (_) {
+        activeTick++;
+        if (foreground || activeTick % _backgroundEvery == 0) refreshActive();
+      });
+      var bgTick = 0;
       _bgTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
+        bgTick++;
+        if (!foreground && bgTick % _backgroundEvery != 0) return;
         if (sid != null && !opening) unawaited(refreshBackground());
       });
       if (commands.isEmpty) loadCatalog();
@@ -565,7 +593,7 @@ class HermesStore extends ChangeNotifier {
   }
 
   String _botsSig(List<BotInfo> list) => list
-      .map((b) => '${b.name}|${b.title}|${b.color.value}|${b.pinned}|${b.hidden}|'
+      .map((b) => '${b.name}|${b.title}|${b.color.toARGB32()}|${b.pinned}|${b.hidden}|'
           '${b.canonicalId}|${b.resolvedId}|${b.preview}|${b.lastActive}|${b.workerActiveAt}|${b.sessionActiveAt}')
       .join('\n');
 
@@ -720,7 +748,7 @@ class HermesStore extends ChangeNotifier {
       for (final e in held) {
         _onEvent(e);
       }
-      loadCatalog();
+      unawaited(loadCatalog());
       unawaited(refreshBackground());
     } catch (e) {
       AppLog.i.write('open_session', e);
@@ -806,7 +834,7 @@ class HermesStore extends ChangeNotifier {
     } finally {
       submitting = false;
       notifyListeners();
-      if (accepted && !running) _drainQueue();
+      if (accepted && !running) unawaited(_drainQueue());
     }
   }
 
@@ -942,7 +970,7 @@ class HermesStore extends ChangeNotifier {
       final out = '${r?['output'] ?? r?['notice'] ?? ''}'.trim();
       items.add(ChatItem.notice(out.isEmpty ? '/$name: done' : out));
     }
-    if (name == 'model' || name == 'reasoning' || name == 'fast' || name == 'yolo') refreshInfo();
+    if (name == 'model' || name == 'reasoning' || name == 'fast' || name == 'yolo') unawaited(refreshInfo());
     notifyListeners();
   }
 
@@ -1025,7 +1053,7 @@ class HermesStore extends ChangeNotifier {
       final rev = (r['revision'] as num?) ?? revision;
       if (rev == null) return null;
       final gen = r['execution_generation'];
-      if (rev is num) revision = rev.toInt();
+      revision = rev.toInt();
       return {
         'revision': rev.toInt(),
         'generation': gen is num ? gen.toInt() : execGen,
@@ -1135,7 +1163,7 @@ class HermesStore extends ChangeNotifier {
     }
     // A completion can arrive before the submit acknowledgement. Only now may
     // the next frozen turn drain; never re-submit the still-pending first one.
-    if (accepted && !running) _drainQueue();
+    if (accepted && !running) unawaited(_drainQueue());
   }
 
   /// Stage bytes only; never arm the gateway's shared attached_images queue.
@@ -1209,7 +1237,7 @@ class HermesStore extends ChangeNotifier {
     pending = null;
     running = false;
     _flash(busy ? '已退出会话，后台任务仍在服务器运行' : '已退出会话');
-    refreshActive();
+    unawaited(refreshActive());
     notifyListeners();
   }
 
