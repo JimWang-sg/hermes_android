@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -25,18 +26,35 @@ Map<String, dynamic> parseReleaseManifest(Map rel) {
   final apk = assets.map((a) => a as Map).firstWhere(
       (a) => (a['name'] as String? ?? '').endsWith('.apk'),
       orElse: () => throw '发布里没有 APK 安装包');
+  final sums = assets.map((a) => a as Map).where(
+      (a) => (a['name'] as String? ?? '') == 'SHA256SUMS.txt');
   return {
     'version': tag[0].replaceFirst(RegExp(r'^v'), ''),
     'versionCode': code,
     'url': apk['browser_download_url'],
     'name': apk['name'],
+    'shaUrl': sums.isEmpty ? null : sums.first['browser_download_url'],
     'notes': rel['body'] is String ? rel['body'] as String : '',
   };
 }
 
-/// Release identity + in-app updater (About page). The update manifest lives
-/// on the gateway host's LAN file server (`version.json` beside the APK);
-/// comparing versionCode (not the version string) decides the offer.
+/// Picks the SHA-256 for [fileName] out of a `sha256sum`-style listing
+/// (`<hex>  <name>` per line). Returns lowercase hex, or null when the file
+/// is not listed. Pure so the installer's check is unit-testable.
+String? parseSha256Sums(String content, String fileName) {
+  final line = RegExp(r'^([0-9a-fA-F]{64})[ ]+[*]?(.+)$');
+  for (final raw in const LineSplitter().convert(content)) {
+    final m = line.firstMatch(raw.trim());
+    if (m == null) continue;
+    if (m.group(2)!.trim() == fileName) return m.group(1)!.toLowerCase();
+  }
+  return null;
+}
+
+/// Release identity + in-app updater (About page). The update manifest comes
+/// from GitHub `releases/latest`; comparing versionCode (not the version
+/// string) decides the offer. Downloads are checked against the release's
+/// SHA256SUMS.txt before the installer is launched.
 class ReleaseInfoDialog extends StatefulWidget {
   const ReleaseInfoDialog({required this.baseUrl});
   final String baseUrl;
@@ -102,24 +120,41 @@ class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
     }
   }
 
+  Future<String> _expectedSha256(String shaUrl, String fileName) async {
+    final r = await http.get(Uri.parse(shaUrl), headers: {'User-Agent': 'hermes-mobile'})
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw '校验文件下载失败（代码 ${r.statusCode}）';
+    final sha = parseSha256Sums(utf8.decode(r.bodyBytes), fileName);
+    if (sha == null) throw '校验文件里没有 $fileName 的 SHA-256';
+    return sha;
+  }
+
   Future<void> _downloadAndInstall() async {
     final m = manifest;
     if (m == null || busy) return;
     final name = m['name'] is String && (m['name'] as String).isNotEmpty ? m['name'] as String : 'app-release.apk';
+    final shaUrl = m['shaUrl'];
+    if (shaUrl is! String || shaUrl.isEmpty) {
+      setState(() => error = '发布缺少 SHA256SUMS.txt，无法校验安装包，已取消更新。');
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
-      note = '开始下载…';
+      note = '获取校验值…';
       progress = 0;
     });
+    File? file;
     try {
+      final expected = await _expectedSha256(shaUrl, name);
+      setState(() => note = '开始下载…');
       final client = http.Client();
       final res = await client.send(http.Request('GET', Uri.parse(m['url'] as String)));
       if (res.statusCode != 200) throw '下载失败（代码 ${res.statusCode}）';
       final total = res.contentLength ?? 0;
       final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}apks');
       await dir.create(recursive: true);
-      final file = File('${dir.path}${Platform.pathSeparator}$name');
+      file = File('${dir.path}${Platform.pathSeparator}$name');
       final sink = file.openWrite(mode: FileMode.write);
       var received = 0;
       await for (final chunk in res.stream) {
@@ -130,10 +165,16 @@ class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
       await sink.flush();
       await sink.close();
       client.close();
+      setState(() => note = '正在校验安装包…');
+      final actual = await sha256.bind(file.openRead()).first;
+      if (actual.toString() != expected) {
+        await file.delete();
+        throw '安装包校验失败（SHA-256 不一致），已删除下载文件';
+      }
       setState(() {
         busy = false;
         progress = null;
-        note = '下载完成，正在启动安装…';
+        note = '校验通过，正在启动安装…';
       });
       await const MethodChannel('app/updater').invokeMethod('installApk', {'path': file.path});
       if (mounted) setState(() => note = '安装器已启动，按提示确认安装。');

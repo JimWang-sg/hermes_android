@@ -17,12 +17,31 @@ void main() {
       'assets': [
         {'name': 'readme.txt', 'browser_download_url': 'https://x/readme.txt'},
         {'name': 'app.apk', 'browser_download_url': 'https://x/app.apk'},
+        {'name': 'SHA256SUMS.txt', 'browser_download_url': 'https://x/SHA256SUMS.txt'},
       ],
     });
     expect(m['version'], '1.5.2');
     expect(m['versionCode'], 19);
     expect(m['url'], 'https://x/app.apk');
+    expect(m['shaUrl'], 'https://x/SHA256SUMS.txt');
     expect(m['notes'], 'notes here');
+  });
+
+  test('release without SHA256SUMS.txt leaves shaUrl null (installer refuses)', () {
+    final m = parseReleaseManifest({
+      'tag_name': 'v1.5.2+19',
+      'assets': [{'name': 'app.apk', 'browser_download_url': 'https://x/app.apk'}],
+    });
+    expect(m['shaUrl'], isNull);
+  });
+
+  test('SHA256SUMS.txt: picks the line for the APK and ignores other files', () {
+    const sums = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  readme.txt\r\n'
+        '10AC80BD83A3EAD7FE77ED2505F8BBB4AD9254EC3ADB5DC489A09B9F04876145  *app.apk\n';
+    expect(parseSha256Sums(sums, 'app.apk'),
+        '10ac80bd83a3ead7fe77ed2505f8bbb4ad9254ec3adb5dc489a09b9f04876145');
+    expect(parseSha256Sums(sums, 'other.apk'), isNull);
+    expect(parseSha256Sums('not a checksum file', 'app.apk'), isNull);
   });
 
   test('release manifest without a build number or APK is rejected', () {
