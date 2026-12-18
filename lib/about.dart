@@ -154,6 +154,16 @@ class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
       final total = res.contentLength ?? 0;
       final dir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}apks');
       await dir.create(recursive: true);
+      // Drop installers left over from earlier updates.
+      for (final old in dir.listSync().whereType<File>()) {
+        if (old.uri.pathSegments.isNotEmpty && old.uri.pathSegments.last != name) {
+          try {
+            await old.delete();
+          } catch (e) {
+            AppLog.i.write('update.cleanup', e);
+          }
+        }
+      }
       file = File('${dir.path}${Platform.pathSeparator}$name');
       final sink = file.openWrite(mode: FileMode.write);
       var received = 0;

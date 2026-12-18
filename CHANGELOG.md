@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.5.28
+
+Drawer session management, in-app updater, Chinese edition and a large batch of
+reliability and security fixes (builds 1.5.0 - 1.5.28).
+
+### Added
+- Drawer session management: pin/unpin, rename, archive, delete, multi-select
+  bulk actions, paged full session list, search that covers every row.
+- In-app updater from GitHub releases (check, download, install) plus APK links
+  in chat that download and install in-app.
+- Model catalog loaded from the gateway's REST `/api/model/options` (desktop
+  parity); model switching goes through `session.mutate` with revision and
+  execution-generation fences, including the confirmation flow for expensive
+  models.
+- Per-session composer drafts and per-session queue; biometric check before login.
+- About dialog with diagnostics log (`AppLog`), version bump tool, release docs.
+
+### Changed
+- `session.resume` omits messages; transcripts come from the REST page.
+- Closing an idle session exits locally; create/resume uses surface `gui`.
+- Polling pauses to 20-30 s cadence while the app is in the background.
+
+### Fixed
+- `session.steer` / `interrupt` send the session's execution generation.
+- Silent 6 s polls no longer rebuild the app (transcript flash while typing).
+- Images on retired public hosts fall back to the gateway file service instead
+  of hanging; image bytes keep a stable identity so they no longer re-decode on
+  every rebuild; scroll position is kept while a turn streams.
+- Backticked / fenced URLs become tappable links; APK links survive line wraps.
+
+### Security
+- Update downloads are verified against the release's `SHA256SUMS.txt` before
+  the installer is launched (missing checksum file aborts the update).
+- Plain-http logins are refused for public hosts (private, loopback and
+  Tailscale addresses remain allowed).
+
 ## 1.4.0
 
 Bot View and an English UI.
