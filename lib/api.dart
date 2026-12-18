@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'log.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -58,7 +59,7 @@ class HermesApi {
     try {
       final adopted = await Connections.instance.adoptLegacy();
       a.connId = adopted?.id ?? (await Connections.instance.active())?.id;
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('api.restore', e); }
     return a;
   }
 
@@ -82,7 +83,7 @@ class HermesApi {
       await s.upsert(c);
       await s.setActive(c.id);
       connId = c.id;
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('api.persist', e); }
   }
 
   /// End this gateway's session: forget the login cookie, keep the saved
@@ -91,7 +92,7 @@ class HermesApi {
     cookie = '';
     try {
       await _store.delete(key: 'cookie');
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('api.logout', e); }
   }
 
   static Future<void> clear() => _store.deleteAll();

@@ -220,7 +220,7 @@ class HermesStore extends ChangeNotifier {
       if (fp == _activeFingerprint) return;
       _activeFingerprint = fp;
       notifyListeners();
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('store.activeList', e); }
   }
   bool loadingSessions = false;
   List<CommandEntry> commands = [];
@@ -412,7 +412,7 @@ class HermesStore extends ChangeNotifier {
       }
       commands = out;
       notifyListeners();
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('store.catalog', e); }
   }
 
   Future<void> loadModels() async {
@@ -468,7 +468,7 @@ class HermesStore extends ChangeNotifier {
                 isCustom: true),
       ]..removeWhere((m) => m.provider.isEmpty || m.model.isEmpty);
       _applyModels();
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('store.customModels', e); }
   }
 
   Future<void> _persistCustomModels() async {
@@ -479,7 +479,7 @@ class HermesStore extends ChangeNotifier {
             for (final m in customModels)
               {'provider': m.provider, 'providerName': m.providerName, 'model': m.model}
           ]));
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('store.saveCustomModels', e); }
   }
 
   void _applyModels() {
@@ -979,7 +979,7 @@ class HermesStore extends ChangeNotifier {
     try {
       final r = await gw.call('session.status', {'session_id': sid});
       if (r is Map && r['info'] is Map) _applyInfo((r['info'] as Map).cast<String, dynamic>());
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('store.refreshInfo', e); }
     notifyListeners();
   }
 
@@ -2130,7 +2130,7 @@ List<ChatItem> chatItemsFromRest(List<Map<String, dynamic>> rows) {
         try {
           final a = fn['arguments'];
           args = a is Map ? a : (jsonDecode('${a ?? '{}'}') as Map? ?? const {});
-        } catch (_) {}
+        } catch (e) { AppLog.i.write('store.toolArgs', e); }
         calls[id] = ('${fn['name'] ?? 'tool'}', args);
       }
       if (kind == 'failed_turn') {

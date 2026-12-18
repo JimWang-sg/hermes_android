@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'log.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -106,7 +107,7 @@ class Connections {
   Future<void> setActive(String id) async {
     try {
       await kv.write(_active, id);
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('connections.setActive', e); }
   }
 
   Future<void> upsert(Conn c) async {
@@ -120,7 +121,7 @@ class Connections {
       }
       await kv.write(_pk(c.id, 'pass'), c.pass);
       await _writeIndex(all);
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('connections.upsert', e); }
   }
 
   Future<void> remove(String id) async {
@@ -132,7 +133,7 @@ class Connections {
       if (await activeId() == id) {
         await kv.write(_active, all.isEmpty ? null : all.first.id);
       }
-    } catch (_) {}
+    } catch (e) { AppLog.i.write('connections.remove', e); }
   }
 
   Future<Conn?> active() async {

@@ -282,7 +282,7 @@ class _LoginPageState extends State<LoginPage> {
             pass.text = act.pass;
           }
         });
-      } catch (_) {}
+      } catch (e) { AppLog.i.write('login.restore', e); }
     }();
   }
 
@@ -940,7 +940,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       try {
         final act = await Connections.instance.active();
         if (mounted) setState(() => _connName = act?.name);
-      } catch (_) {}
+      } catch (e) { AppLog.i.write('home.connName', e); }
     }();
   }
 
