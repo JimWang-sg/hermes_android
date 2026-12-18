@@ -37,7 +37,10 @@ tools/bump_version.sh "$new" >/dev/null
 
 echo "==> 2/7 analyze + test"
 "$flutter_bin" pub get >/dev/null
-"$flutter_bin" analyze --no-pub 2>&1 | tee /tmp/release-analyze.log | tail -1
+# flutter analyze exits non-zero whenever it reports anything (even info), so
+# judge the report itself instead of the exit code.
+"$flutter_bin" analyze --no-pub > /tmp/release-analyze.log 2>&1 || true
+tail -1 /tmp/release-analyze.log
 if grep -qE "(^| )(error|warning) •" /tmp/release-analyze.log; then
   echo "analyze reported errors/warnings — aborting" >&2
   exit 1
@@ -55,13 +58,15 @@ export HERMES_ANDROID_KEY_ALIAS="${HERMES_ANDROID_KEY_ALIAS:-hermes}"
 apk="$root/build/app/outputs/flutter-apk/app-release.apk"
 
 echo "==> 4/7 verify signer + version"
-certs=$("$build_tools/apksigner" verify --print-certs "$apk" | grep 'SHA-256')
-echo "$certs"
-if ! echo "$certs" | grep -qi '129070dc'; then
-  echo "APK is not signed with the distribution key — aborting" >&2
-  exit 1
-fi
-badging=$("$build_tools/aapt" dump badging "$apk" | head -1)
+# No `| grep`/`| head` here: under pipefail an early-closing reader makes the
+# writer die with SIGPIPE (141) and aborts the script.
+certs=$("$build_tools/apksigner" verify --print-certs "$apk" 2>&1 || true)
+printf '%s\n' "$certs" | sed -n '/SHA-256/p'
+case "$certs" in
+  *129070dc*) ;;
+  *) echo "APK is not signed with the distribution key — aborting" >&2; exit 1 ;;
+esac
+badging=$("$build_tools/aapt" dump badging "$apk" 2>/dev/null | sed -n '1p')
 if ! echo "$badging" | grep -q "versionCode='$build'" || ! echo "$badging" | grep -q "versionName='$ver'"; then
   echo "APK metadata mismatch: $badging" >&2
   exit 1
