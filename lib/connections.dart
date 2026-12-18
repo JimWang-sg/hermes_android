@@ -178,4 +178,30 @@ class Connections {
     final h = Uri.tryParse(url)?.host ?? '';
     return h.isEmpty ? '网关' : h;
   }
+
+  /// True when [host] is loopback, RFC1918, CGNAT (Tailscale), link-local,
+  /// IPv6 ULA or a `.local` / `.ts.net` name: the places plain http is fine.
+  static bool isPrivateHost(String host) {
+    final h = host.trim().toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    if (h.isEmpty) return false;
+    if (h == 'localhost' || h == '::1' || h.endsWith('.local') || h.endsWith('.ts.net')) return true;
+    final ip = RegExp(r'^([0-9]{1,3})[.]([0-9]{1,3})[.]([0-9]{1,3})[.]([0-9]{1,3})$').firstMatch(h);
+    if (ip == null) return RegExp(r'^(f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)').hasMatch(h);
+    final a = int.parse(ip.group(1)!), b = int.parse(ip.group(2)!);
+    if (a == 0 || a == 10 || a == 127) return true;
+    if (a == 192 && b == 168) return true;
+    if (a == 172 && b >= 16 && b <= 31) return true;
+    if (a == 100 && b >= 64 && b <= 127) return true;
+    if (a == 169 && b == 254) return true;
+    return false;
+  }
+
+  /// Returns an error message when [baseUrl] would send credentials over plain
+  /// http to a non-private host; null otherwise.
+  static String? cleartextProblem(String baseUrl) {
+    final uri = Uri.tryParse(baseUrl);
+    if (uri == null || uri.scheme != 'http') return null;
+    if (isPrivateHost(uri.host)) return null;
+    return '不能用明文 http 连接公网地址 ${uri.host}，请改用 https 或内网/Tailscale 地址。';
+  }
 }

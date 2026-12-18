@@ -397,6 +397,17 @@ class _LoginPageState extends State<LoginPage> {
       }
     }
     final base = Connections.normalizeUrl(url.text);
+    final bad = Connections.cleartextProblem(base);
+    if (bad != null) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          usingId = null;
+          error = bad;
+        });
+      }
+      return;
+    }
     final a = HermesApi(base, user.text.trim(), pass.text)..connId = of ?? usingId;
     try {
       await a.login();
@@ -4262,6 +4273,8 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
 
   String? _validate() {
     if (url.text.trim().isEmpty) return '请输入服务器地址。';
+    final bad = Connections.cleartextProblem(Connections.normalizeUrl(url.text));
+    if (bad != null) return bad;
     if (user.text.trim().isEmpty) return '请输入用户名。';
     if (pass.text.isEmpty) return '请输入密码。';
     return null;
