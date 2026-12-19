@@ -518,7 +518,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                         decoration: InputDecoration(
                           isDense: true,
                           hintText: _bots ? '搜索机器人' : '搜索会话',
-                          hintStyle: const TextStyle(color: D.faint, fontSize: 14),
+                          hintStyle: TextStyle(color: D.faint, fontSize: 14),
                           border: InputBorder.none,
                           contentPadding: EdgeInsets.zero,
                         ),
@@ -542,14 +542,14 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             Expanded(
               child: _bots
                   ? (store.loadingBots && store.bots.isEmpty
-                      ? const Center(child: CircularProgressIndicator(color: kPrimary))
+                      ? Center(child: CircularProgressIndicator(color: kPrimary))
                       : ListView(key: ValueKey('bots-list'), padding: const EdgeInsets.only(top: 4), children: [
                           if (store.botsError != null && store.bots.isEmpty) BotsEmpty(store.botsError!),
                           if (store.botsError == null && botRows.isEmpty) BotsEmpty(q.isEmpty ? '没有机器人' : '无结果'),
                           ...botRows.map(botTile),
                         ]))
                   : store.loadingSessions && store.sessions.isEmpty
-                  ? const Center(child: CircularProgressIndicator(color: kPrimary))
+                  ? Center(child: CircularProgressIndicator(color: kPrimary))
                   : ListView(padding: const EdgeInsets.only(top: 4), children: [
                       if (rows.isEmpty)
                         Padding(
@@ -602,6 +602,15 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   footerBtn(tb.Server2.new, '网关与连接', widget.onConnections!, value: _connName),
                 footerBtn(tb.HelpCircle.new, '关于', () =>
                     showDDialog(context, (c) => ReleaseInfoDialog(baseUrl: widget.store.gw.api.baseUrl))),
+                ValueListenableBuilder<bool>(
+                  valueListenable: themeLight,
+                  builder: (_, light, __) => footerBtn(
+                    light ? tb.Sun.new : tb.Moon2.new,
+                    '白天模式',
+                    () => unawaited(setLightMode(!light)),
+                    value: light ? '开' : '关',
+                  ),
+                ),
                 if (widget.onBackground != null) footerBtn(tb.Bolt.new, '后台连接', widget.onBackground!),
                 Row(children: [
                   Expanded(child: footerBtn(tb.Logout.new, '退出登录', confirmLogout)),

@@ -5,39 +5,142 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tabler_icons_next/tabler_icons_next.dart' as tb;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'background.dart';
+import 'log.dart';
 import 'glass.dart';
 
-/// Design tokens: a warm, Claude-Code-flavoured dark surface with soft depth.
+/// Light-mode switch. [D] resolves its palette through this notifier, so
+/// toggling it and rebuilding the tree repaints every token at once.
+final ValueNotifier<bool> themeLight = ValueNotifier<bool>(false);
+
+const _themeStore = FlutterSecureStorage();
+const _themeKey = 'ui.theme.light';
+
+/// Restores the saved light/dark choice. Called once from `main()`.
+Future<void> loadThemePreference() async {
+  try {
+    themeLight.value = await _themeStore.read(key: _themeKey) == '1';
+  } catch (e) {
+    AppLog.i.write('theme.load', e);
+  }
+}
+
+/// Switches between light and dark and remembers the choice.
+Future<void> setLightMode(bool on) async {
+  if (themeLight.value == on) return;
+  themeLight.value = on;
+  try {
+    await _themeStore.write(key: _themeKey, value: on ? '1' : '0');
+  } catch (e) {
+    AppLog.i.write('theme.save', e);
+  }
+}
+
+class _Pal {
+  const _Pal({
+    required this.bg,
+    required this.surface,
+    required this.surfaceHi,
+    required this.surfaceTop,
+    required this.border,
+    required this.borderSoft,
+    required this.hairline,
+    required this.fg,
+    required this.muted,
+    required this.faint,
+    required this.onAccent,
+    required this.accent,
+    required this.accentDim,
+    required this.accentWash,
+    required this.ok,
+    required this.danger,
+    required this.info,
+    required this.bubble,
+    required this.rail,
+  });
+  final Color bg, surface, surfaceHi, surfaceTop, border, borderSoft, hairline;
+  final Color fg, muted, faint, onAccent, accent, accentDim, accentWash;
+  final Color ok, danger, info, bubble, rail;
+}
+
+/// Design tokens: a warm, Claude-Code-flavoured surface with soft depth.
+/// Dark is the original palette; light is a warm paper counterpart.
 class D {
+  static const _dark = _Pal(
+    bg: Color(0xFF141210),
+    surface: Color(0xFF1C1917),
+    surfaceHi: Color(0xFF262220),
+    surfaceTop: Color(0xFF312C29),
+    border: Color(0xFF3A3431),
+    borderSoft: Color(0x14F3EEEA),
+    hairline: Color(0x1FF3EEEA),
+    fg: Color(0xFFF3EEEA),
+    muted: Color(0xFFA49D96),
+    faint: Color(0xFF7A726C),
+    onAccent: Color(0xFFFFF7F3),
+    accent: Color(0xFFD97757),
+    accentDim: Color(0xFF9A5540),
+    accentWash: Color(0xFF2E211C),
+    ok: Color(0xFF8FAE84),
+    danger: Color(0xFFC8564B),
+    info: Color(0xFFB9A48A),
+    bubble: Color(0xFF282422),
+    rail: Color(0xFF3A3431),
+  );
+
+  static const _light = _Pal(
+    bg: Color(0xFFF7F3EE),
+    surface: Color(0xFFFFFFFF),
+    surfaceHi: Color(0xFFEDE7DF),
+    surfaceTop: Color(0xFFE2DBD1),
+    border: Color(0xFFD3CBC0),
+    borderSoft: Color(0x1A2B2118),
+    hairline: Color(0x222B2118),
+    fg: Color(0xFF1F1B18),
+    muted: Color(0xFF6B6259),
+    faint: Color(0xFF8F857A),
+    onAccent: Color(0xFFFFF7F3),
+    accent: Color(0xFFC2603F),
+    accentDim: Color(0xFF9A5540),
+    accentWash: Color(0xFFF6E2D6),
+    ok: Color(0xFF4E7A46),
+    danger: Color(0xFFB23A2E),
+    info: Color(0xFF8A6E4B),
+    bubble: Color(0xFFEAE3DA),
+    rail: Color(0xFFD3CBC0),
+  );
+
+  static _Pal get _p => themeLight.value ? _light : _dark;
+
   // Surface ladder: each step is one even notch brighter, so layering reads
   // as depth without heavy borders or shadows.
-  static const bg = Color(0xFF141210);
-  static const surface = Color(0xFF1C1917);
-  static const surfaceHi = Color(0xFF262220);
-  static const surfaceTop = Color(0xFF312C29);
-  static const border = Color(0xFF3A3431);
-  // Hairlines are translucent warm white: always a touch lighter than
-  // whatever they sit on, so one token works on bg, cards and chips.
-  static const borderSoft = Color(0x14F3EEEA);
-  static const hairline = Color(0x1FF3EEEA);
-  static const fg = Color(0xFFF3EEEA);
-  static const muted = Color(0xFFA49D96);
-  static const faint = Color(0xFF7A726C); // tertiary: section labels, counts, timestamps
-  static const onAccent = Color(0xFFFFF7F3);
-  static const accent = Color(0xFFD97757);
-  static const accentDim = Color(0xFF9A5540);
-  static const accentWash = Color(0xFF2E211C);
-  static const ok = Color(0xFF8FAE84);
-  static const danger = Color(0xFFC8564B);
-  static const info = Color(0xFFB9A48A); // waiting / queued: warm, not alarming
+  static Color get bg => _p.bg;
+  static Color get surface => _p.surface;
+  static Color get surfaceHi => _p.surfaceHi;
+  static Color get surfaceTop => _p.surfaceTop;
+  static Color get border => _p.border;
+  // Hairlines are translucent: always a touch lighter than whatever they sit
+  // on, so one token works on bg, cards and chips.
+  static Color get borderSoft => _p.borderSoft;
+  static Color get hairline => _p.hairline;
+  static Color get fg => _p.fg;
+  static Color get muted => _p.muted;
+  static Color get faint => _p.faint; // tertiary: section labels, counts, timestamps
+  static Color get onAccent => _p.onAccent;
+  static Color get accent => _p.accent;
+  static Color get accentDim => _p.accentDim;
+  static Color get accentWash => _p.accentWash;
+  static Color get ok => _p.ok;
+  static Color get danger => _p.danger;
+  static Color get info => _p.info; // waiting / queued: warm, not alarming
 
   /// Your own messages: a quiet raised fill, so coral stays reserved for
   /// actions (send, selected, live) instead of every line you typed.
-  static const bubble = Color(0xFF282422);
-  static const rail = Color(0xFF3A3431);
+  static Color get bubble => _p.bubble;
+  static Color get rail => _p.rail;
 
   // Motion: fast in, quicker out, one smooth-out curve for every surface.
   static const tIn = Duration(milliseconds: 260);
@@ -55,12 +158,12 @@ class D {
   static const rLg = 20.0;
   static const rPill = 999.0;
 
-  static const soft = [
-    BoxShadow(color: Color(0x4D000000), blurRadius: 14, offset: Offset(0, 4)),
-  ];
-  static const lift = [
-    BoxShadow(color: Color(0x80000000), blurRadius: 32, offset: Offset(0, 14)),
-  ];
+  static List<BoxShadow> get soft => themeLight.value
+      ? const [BoxShadow(color: Color(0x1A000000), blurRadius: 14, offset: Offset(0, 4))]
+      : const [BoxShadow(color: Color(0x4D000000), blurRadius: 14, offset: Offset(0, 4))];
+  static List<BoxShadow> get lift => themeLight.value
+      ? const [BoxShadow(color: Color(0x29000000), blurRadius: 32, offset: Offset(0, 14))]
+      : const [BoxShadow(color: Color(0x80000000), blurRadius: 32, offset: Offset(0, 14))];
 }
 
 /// Haptic weight matched to what the control does.
@@ -389,11 +492,11 @@ class _DLinkTextState extends State<DLinkText> {
 
 typedef IconCtor = Widget Function({Color? color, double? width, double? height});
 
-Widget ic(IconCtor f, {double size = 18, Color color = D.muted, double? w}) =>
-    f(color: color, width: w ?? size, height: w ?? size);
+Widget ic(IconCtor f, {double size = 18, Color? color, double? w}) =>
+    f(color: color ?? D.muted, width: w ?? size, height: w ?? size);
 
-TextStyle txt(double size, {Color color = D.fg, FontWeight weight = FontWeight.w400, double height = 1.5}) =>
-    TextStyle(color: color, fontSize: size, fontWeight: weight, height: height);
+TextStyle txt(double size, {Color? color, FontWeight weight = FontWeight.w400, double height = 1.5}) =>
+    TextStyle(color: color ?? D.fg, fontSize: size, fontWeight: weight, height: height);
 
 /// Liquid press: the control squashes slightly wider than tall on touch and
 /// springs back with a small overshoot, like a drop of glass. Transforms
@@ -515,6 +618,10 @@ class _DLiquidPressState extends State<DLiquidPress> with SingleTickerProviderSt
 
 Object _pill(double h) => h;
 
+/// Sentinel default for [DCard.border]: `null` means no border, this means
+/// "the theme's soft border" (resolved at build time so it follows the theme).
+const Color _autoBorder = Color(0x00000000);
+
 /// Rounded elevated surface: the one container used by every card-like surface.
 class DCard extends StatelessWidget {
   const DCard({
@@ -522,17 +629,17 @@ class DCard extends StatelessWidget {
     required this.child,
     this.pad = const EdgeInsets.all(14),
     this.margin = EdgeInsets.zero,
-    this.color = D.surface,
+    this.color,
     this.radius = D.rMd,
     this.shadow = const [],
-    this.border = D.borderSoft,
+    this.border = _autoBorder,
     this.width,
   });
 
   final Widget child;
   final EdgeInsets pad;
   final EdgeInsets margin;
-  final Color color;
+  final Color? color;
   final double radius;
   final List<BoxShadow> shadow;
   final Color? border;
@@ -545,10 +652,10 @@ class DCard extends StatelessWidget {
       margin: margin,
       padding: pad,
       decoration: BoxDecoration(
-        color: color,
+        color: color ?? D.surface,
         borderRadius: BorderRadius.circular(radius),
         boxShadow: shadow,
-        border: border == null ? null : Border.all(color: border!),
+        border: border == null || border == _autoBorder ? (border == null ? null : Border.all(color: D.borderSoft)) : Border.all(color: border!),
       ),
       child: child,
     );
@@ -928,7 +1035,7 @@ class DFeedback {
       backgroundColor: D.surfaceTop.withValues(alpha: 0.96),
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: D.hairline)),
+          side: BorderSide(color: D.hairline)),
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       duration: Duration(seconds: tone == DNoticeKind.error ? 7 : 3),
@@ -1140,7 +1247,7 @@ class DCodeBlock extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           Container(
             padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 4, 2),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: D.surface,
               border: Border(bottom: BorderSide(color: D.borderSoft)),
             ),
@@ -1273,7 +1380,7 @@ class DStepRow extends StatelessWidget {
     this.open = false,
     this.onTap,
     this.body,
-    this.tone = D.muted,
+    this.tone,
     this.labelDirection,
   });
 
@@ -1284,11 +1391,12 @@ class DStepRow extends StatelessWidget {
   final bool open;
   final VoidCallback? onTap;
   final Widget? body;
-  final Color tone;
+  final Color? tone;
   final TextDirection? labelDirection;
 
   @override
   Widget build(BuildContext context) {
+    final tone = this.tone ?? D.muted;
     final expandable = body != null && onTap != null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Material(
@@ -1348,7 +1456,7 @@ class DStepRow extends StatelessWidget {
           child: Container(
             margin: const EdgeInsetsDirectional.only(start: 9, top: 2, bottom: 6),
             padding: const EdgeInsetsDirectional.only(start: 14),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: BorderDirectional(start: BorderSide(color: D.rail, width: 1)),
             ),
             child: body,
@@ -1684,7 +1792,7 @@ class _BackgroundRow extends StatelessWidget {
 
   /// Leading state glyph: spinner while running, check when done, x on failure.
   Widget get _glyph => switch (item.state) {
-        BackgroundState.running => const RepaintBoundary(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent))),
+        BackgroundState.running => RepaintBoundary(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent))),
         BackgroundState.done => ic(tb.CircleCheck.new, size: 16, color: D.ok),
         BackgroundState.failed => ic(tb.CircleX.new, size: 16, color: D.danger),
       };
@@ -1820,7 +1928,7 @@ class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
         width: 9,
         height: 9,
         margin: const EdgeInsets.symmetric(horizontal: 3),
-        decoration: const BoxDecoration(color: D.accent, shape: BoxShape.circle),
+        decoration: BoxDecoration(color: D.accent, shape: BoxShape.circle),
       ),
     ));
   }

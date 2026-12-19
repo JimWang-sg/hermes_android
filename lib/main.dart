@@ -35,17 +35,18 @@ part 'ui/composer.dart';
 part 'ui/media.dart';
 part 'ui/connections.dart';
 
-// Hermes Desktop dark tokens (apps/desktop/src/styles.css).
-const kBg = D.bg;
-const kSide = D.surface;
-const kCard = D.surface;
-const kMuted = D.surfaceHi;
-const kBorder = D.border;
-const kFg = D.fg;
-const kMfg = D.muted;
-const kPrimary = D.accent;
-const kOk = D.ok;
-const kRec = D.danger;
+// Hermes Desktop tokens (apps/desktop/src/styles.css), resolved from [D] at
+// build time so they follow the light/dark switch.
+Color get kBg => D.bg;
+Color get kSide => D.surface;
+Color get kCard => D.surface;
+Color get kMuted => D.surfaceHi;
+Color get kBorder => D.border;
+Color get kFg => D.fg;
+Color get kMfg => D.muted;
+Color get kPrimary => D.accent;
+Color get kOk => D.ok;
+Color get kRec => D.danger;
 
 final _auth = LocalAuthentication();
 HermesApi? currentApi;
@@ -73,16 +74,25 @@ typedef IconCtor = Widget Function({Color? color, double? width, double? height}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-    statusBarColor: kBg,
-    systemNavigationBarColor: kBg,
-    statusBarIconBrightness: Brightness.light,
-  ));
+  await loadThemePreference();
+  _applySystemBars();
   runApp(const HermesApp());
   unawaited(Notify.i.init());
 }
 
-ShadColorScheme _scheme() => const ShadColorScheme(
+/// Status/navigation bar colours follow the active palette (light bars on the
+/// dark theme, dark icons on the light one).
+void _applySystemBars() {
+  final light = themeLight.value;
+  SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+    statusBarColor: D.bg,
+    systemNavigationBarColor: D.bg,
+    statusBarIconBrightness: light ? Brightness.dark : Brightness.light,
+    systemNavigationBarIconBrightness: light ? Brightness.dark : Brightness.light,
+  ));
+}
+
+ShadColorScheme _scheme() => ShadColorScheme(
       background: D.bg,
       foreground: D.fg,
       card: kCard,
@@ -105,27 +115,32 @@ ShadColorScheme _scheme() => const ShadColorScheme(
       selection: D.accentWash,
     );
 
-Widget ic(IconCtor f, {double size = 18, Color color = kMfg}) => f(color: color, width: size, height: size);
+Widget ic(IconCtor f, {double size = 18, Color? color}) => f(color: color ?? kMfg, width: size, height: size);
 
 class HermesApp extends StatelessWidget {
   const HermesApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return ShadApp.custom(
-      themeMode: ThemeMode.dark,
-      darkTheme: ShadThemeData(
-        brightness: Brightness.dark,
-        colorScheme: _scheme(),
-        radius: BorderRadius.circular(12),
-      ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: themeLight,
+      builder: (context, light, _) {
+        final shad = ShadThemeData(
+          brightness: light ? Brightness.light : Brightness.dark,
+          colorScheme: _scheme(),
+          radius: BorderRadius.circular(12),
+        );
+        return ShadApp.custom(
+      themeMode: light ? ThemeMode.light : ThemeMode.dark,
+      theme: shad,
+      darkTheme: shad,
       appBuilder: (context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'Hermes',
         theme: ThemeData(
-          brightness: Brightness.dark,
+          brightness: light ? Brightness.light : Brightness.dark,
           scaffoldBackgroundColor: kBg,
-          colorScheme: const ColorScheme.dark(primary: kPrimary, surface: kBg, error: D.danger),
+          colorScheme: (light ? ColorScheme.light : ColorScheme.dark)(primary: kPrimary, surface: kBg, error: D.danger),
           splashFactory: NoSplash.splashFactory,
           textSelectionTheme: TextSelectionThemeData(
             cursorColor: D.accent,
@@ -135,7 +150,7 @@ class HermesApp extends StatelessWidget {
           tooltipTheme: TooltipThemeData(
             decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: D.borderSoft)),
-            textStyle: const TextStyle(color: D.fg, fontSize: 12),
+            textStyle: TextStyle(color: D.fg, fontSize: 12),
           ),
           pageTransitionsTheme: const PageTransitionsTheme(builders: {
             TargetPlatform.android: DPageTransitions(),
@@ -154,6 +169,8 @@ class HermesApp extends StatelessWidget {
         builder: (context, child) => Directionality(textDirection: TextDirection.ltr, child: ShadAppBuilder(child: child!)),
         home: const Boot(),
       ),
+        );
+      },
     );
   }
 }
@@ -174,7 +191,22 @@ class _BootState extends State<Boot> {
   @override
   void initState() {
     super.initState();
+    themeLight.addListener(_onTheme);
     _init();
+  }
+
+  @override
+  void dispose() {
+    themeLight.removeListener(_onTheme);
+    super.dispose();
+  }
+
+  /// Light/dark switch: repaint the bars and rebuild the page tree (the home
+  /// key carries the theme, so every statically styled token is refreshed).
+  void _onTheme() {
+    if (!mounted) return;
+    _applySystemBars();
+    setState(() {});
   }
 
   Future<void> _init() async {
@@ -229,7 +261,7 @@ class _BootState extends State<Boot> {
 
   @override
   Widget build(BuildContext context) {
-    if (!ready) return const Scaffold(body: Center(child: CircularProgressIndicator(color: kPrimary)));
+    if (!ready) return Scaffold(body: Center(child: CircularProgressIndicator(color: kPrimary)));
     if (api == null) return LoginPage(onDone: _afterFirstLogin);
     if (locked) {
       return Scaffold(
@@ -237,7 +269,7 @@ class _BootState extends State<Boot> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             ic(tb.Fingerprint.new, size: 56, color: kFg),
             const SizedBox(height: 16),
-            const Text('Hermes 已锁定', textDirection: TextDirection.ltr, style: TextStyle(color: kFg, fontSize: 18, fontWeight: FontWeight.w600)),
+            Text('Hermes 已锁定', textDirection: TextDirection.ltr, style: TextStyle(color: kFg, fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 20),
             DBtn(label: '使用生物识别解锁', icon: tb.Fingerprint.new, onPressed: _unlock),
           ]),
@@ -245,7 +277,7 @@ class _BootState extends State<Boot> {
       );
     }
     return HomePage(
-      key: ValueKey('$_epoch|${api!.connId}|${api!.baseUrl}|${api!.user}'),
+      key: ValueKey('$_epoch|${api!.connId}|${api!.baseUrl}|${api!.user}|${themeLight.value}'),
       api: api!,
       onConnections: _openConnections,
       onLogout: () async {
@@ -506,7 +538,7 @@ class LinkBanner extends StatelessWidget {
         Expanded(
           child: Text(
             connecting ? '正在连接服务器...' : '未连接。 ${gw.lastError ?? ''}', textDirection: dDirOf(connecting ? '正在连接服务器...' : '未连接。 ${gw.lastError ?? ''}'),
-            style: const TextStyle(color: kMfg, fontSize: 12),
+            style: TextStyle(color: kMfg, fontSize: 12),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -733,7 +765,7 @@ class _ChatViewState extends State<ChatView> {
   Widget _body(BuildContext context) {
     final store = widget.store;
     final insets = widget.insets;
-    if (store.opening) return const Center(child: CircularProgressIndicator(color: kPrimary));
+    if (store.opening) return Center(child: CircularProgressIndicator(color: kPrimary));
     if (store.sid == null) {
       return Center(
         child: Padding(
@@ -878,7 +910,7 @@ class _MessageTileState extends State<MessageTile> {
             // fire inside a SelectionArea in this Flutter version.
             SelectionArea(
               child: GptMarkdownTheme(
-                gptThemeData: _mdTheme,
+                gptThemeData: mdThemeData(),
                 child: GptMarkdown(
                   linkifyBareUrls(body),
                   textDirection: _dirOf(body),
@@ -981,7 +1013,7 @@ class _MessageTileState extends State<MessageTile> {
                 : Row(mainAxisSize: MainAxisSize.min, children: [
                     DElapsed(from: it.started),
                     const SizedBox(width: 6),
-                    const RepaintBoundary(child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent))),
+                    RepaintBoundary(child: SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent))),
                   ]),
           ),
           body: Directionality(
@@ -1013,8 +1045,10 @@ class _MessageTileState extends State<MessageTile> {
 
 /// Answer typography: accent links, quiet inline code chips, heading weights
 /// that step down instead of shouting, hairline rules.
-final _mdTheme = GptMarkdownThemeData(
-  brightness: Brightness.dark,
+/// Built per call: colours resolve from [D], so it must be rebuilt whenever
+/// the light/dark switch flips.
+GptMarkdownThemeData mdThemeData() => GptMarkdownThemeData(
+  brightness: themeLight.value ? Brightness.light : Brightness.dark,
   highlightColor: D.surfaceHi,
   linkColor: D.accent,
   linkHoverColor: D.accent,
@@ -1040,6 +1074,17 @@ final _mdTheme = GptMarkdownThemeData(
       textStyle: txt(15.5, height: 1.5),
       padding: const EdgeInsets.symmetric(vertical: 4),
       scrollBlockHorizontally: true,
+    ),
+    // Table header: the default surfaceContainerHighest is a pale grey that
+    // washes out against the light text, so use the theme's raised surface
+    // with an explicit bold foreground.
+    table: TableStyle(
+      headerBackground: D.surfaceHi,
+      headerTextStyle: txt(13.5, weight: FontWeight.w700),
+      borderColor: D.borderSoft,
+      borderWidth: 1,
+      borderRadius: const Radius.circular(8),
+      cellPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
     ),
   ),
 );
@@ -1100,7 +1145,7 @@ class _RequestCardState extends State<RequestCard> {
       radius: D.rLg,
       tint: G.panelTint,
           panel: true,
-      body: const Color(0xFF2A1E1A), // warm accent-tinted panel: needs attention
+      body: themeLight.value ? D.accentWash : const Color(0xFF2A1E1A), // warm accent-tinted panel: needs attention
       child: ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.5),
       child: SingleChildScrollView(
@@ -1109,12 +1154,12 @@ class _RequestCardState extends State<RequestCard> {
             ic(isApproval ? tb.ShieldCheck.new : tb.HelpCircle.new, size: 16, color: kFg),
             const SizedBox(width: 8),
             Text(isApproval ? '需要权限才能运行' : '来自 Hermes 的问题', textDirection: dDirOf(isApproval ? '需要权限才能运行' : '来自 Hermes 的问题'),
-                style: const TextStyle(fontWeight: FontWeight.w600, color: kFg)),
+                style: TextStyle(fontWeight: FontWeight.w600, color: kFg)),
           ]),
           const SizedBox(height: 8),
           if (isApproval) ...[
             if ('${p.params['description'] ?? ''}'.isNotEmpty)
-              Text('${p.params['description']}', textDirection: dDirOf('${p.params['description']}'), style: const TextStyle(color: kMfg, fontSize: 12)),
+              Text('${p.params['description']}', textDirection: dDirOf('${p.params['description']}'), style: TextStyle(color: kMfg, fontSize: 12)),
             const SizedBox(height: 6),
             Container(
               constraints: const BoxConstraints(maxHeight: 120),
@@ -1123,7 +1168,7 @@ class _RequestCardState extends State<RequestCard> {
               child: SingleChildScrollView(
                 child: Text('${p.params['command'] ?? ''}',
                     textDirection: TextDirection.ltr,
-                    style: const TextStyle(color: kFg, fontSize: 12, fontFamily: 'monospace')),
+                    style: TextStyle(color: kFg, fontSize: 12, fontFamily: 'monospace')),
               ),
             ),
             const SizedBox(height: 10),
@@ -1149,7 +1194,7 @@ class _RequestCardState extends State<RequestCard> {
                       onPressed: () => widget.store.answer({'choice': 'deny'}))),
             ]),
           ] else ...[
-            Text('${p.params['question'] ?? _firstQuestion(p.params)}', textDirection: dDirOf('${p.params['question'] ?? _firstQuestion(p.params)}'), style: const TextStyle(color: kFg, height: 1.5)),
+            Text('${p.params['question'] ?? _firstQuestion(p.params)}', textDirection: dDirOf('${p.params['question'] ?? _firstQuestion(p.params)}'), style: TextStyle(color: kFg, height: 1.5)),
             const SizedBox(height: 8),
             for (final c in choices)
               Padding(
@@ -1167,7 +1212,7 @@ class _RequestCardState extends State<RequestCard> {
                     controller: ctl,
                     style: txt(13.5),
                     cursorColor: D.accent,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       isDense: true,
                       hintText: '换个回答',
                       hintStyle: TextStyle(color: D.muted, fontSize: 13.5),
@@ -1274,13 +1319,13 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
   @override
   Widget build(BuildContext context) {
     if (!widget.busy) {
-      return Container(width: 9, height: 9, decoration: const BoxDecoration(color: kMfg, shape: BoxShape.circle));
+      return Container(width: 9, height: 9, decoration: BoxDecoration(color: kMfg, shape: BoxShape.circle));
     }
     // Own layer: the breathing dot repaints alone, never the glass around it.
     return RepaintBoundary(
       child: FadeTransition(
         opacity: Tween(begin: 0.35, end: 1.0).animate(c),
-        child: Container(width: 9, height: 9, decoration: const BoxDecoration(color: kOk, shape: BoxShape.circle)),
+        child: Container(width: 9, height: 9, decoration: BoxDecoration(color: kOk, shape: BoxShape.circle)),
       ),
     );
   }

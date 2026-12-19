@@ -71,7 +71,7 @@ class DGlass extends StatelessWidget {
     this.pad = EdgeInsets.zero,
     this.margin = EdgeInsets.zero,
     this.tint = G.chromeTint,
-    this.body = D.surface,
+    this.body,
     this.premium = false,
     this.panel = false,
     this.width,
@@ -85,7 +85,7 @@ class DGlass extends StatelessWidget {
   final EdgeInsetsGeometry pad;
   final EdgeInsetsGeometry margin;
   final double tint;
-  final Color body;
+  final Color? body;
 
   /// Kept for call-site compatibility; no extra cost.
   final bool premium;
@@ -100,6 +100,7 @@ class DGlass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final level = GlassScopeInfo.of(context);
+    final body = this.body ?? D.surface;
     final inner = GlassScopeInfo(level: GlassLevel.surface, child: Padding(padding: pad, child: child));
     final r = BorderRadius.circular(radius);
     // Nested glass renders as a quiet raised fill instead of a second lens.
@@ -231,7 +232,7 @@ class DGlassPill extends StatelessWidget {
     super.key,
     required this.child,
     this.radius = D.rPill,
-    this.body = D.surfaceHi,
+    this.body,
     this.tint = 0.8,
     this.width,
     this.height,
@@ -240,7 +241,7 @@ class DGlassPill extends StatelessWidget {
   });
   final Widget child;
   final double radius;
-  final Color body;
+  final Color? body;
   final double tint;
   final double? width;
   final double? height;
@@ -251,6 +252,7 @@ class DGlassPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final body = this.body ?? D.surfaceHi;
     final r = BorderRadius.circular(radius);
     final a = ghost ? 0.0 : tint;
     return AnimatedContainer(

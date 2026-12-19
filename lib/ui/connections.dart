@@ -125,7 +125,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
                     ]),
               ),
               if (busy)
-                const RepaintBoundary(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary)))
+                RepaintBoundary(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary)))
               else if (active)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 7),
@@ -176,7 +176,7 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
           const _PageBar(title: '网关与连接'),
           Expanded(
             child: !loaded
-                ? const Center(child: CircularProgressIndicator(color: kPrimary))
+                ? Center(child: CircularProgressIndicator(color: kPrimary))
                 : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 22), children: [
                     if (error != null) ...[
                       Container(

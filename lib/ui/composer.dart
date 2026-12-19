@@ -306,7 +306,7 @@ class _ComposerState extends State<Composer> {
               key: const ValueKey('rec'),
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(children: [
-                Container(width: 8, height: 8, decoration: const BoxDecoration(color: D.danger, shape: BoxShape.circle)),
+                Container(width: 8, height: 8, decoration: BoxDecoration(color: D.danger, shape: BoxShape.circle)),
                 const SizedBox(width: 8),
                 Text('${elapsed.inMinutes}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}',
                     textDirection: TextDirection.ltr, style: txt(13, color: D.danger)),
@@ -401,7 +401,7 @@ class _ComposerState extends State<Composer> {
               const SizedBox(width: 6),
             ],
             if (transcribing)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(8),
                 child: RepaintBoundary(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: D.muted))),
               )
@@ -777,7 +777,7 @@ class _ModelSheetState extends State<ModelSheet> {
                   AnimatedOpacity(
                     opacity: busy ? 1 : 0,
                     duration: D.tIn,
-                    child: const RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.8, color: D.accent))),
+                    child: RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.8, color: D.accent))),
                   ),
                 ]),
               ),
@@ -833,7 +833,7 @@ class _ModelSheetState extends State<ModelSheet> {
                   duration: D.tIn,
                   switchInCurve: D.ease,
                   child: s.models.isEmpty
-                      ? const Center(key: ValueKey('load'), child: CircularProgressIndicator(color: D.accent))
+                      ? Center(key: ValueKey('load'), child: CircularProgressIndicator(color: D.accent))
                       : list.isEmpty
                           ? Center(key: const ValueKey('none'), child: Text('无结果', textDirection: TextDirection.ltr, style: txt(13, color: D.muted)))
                           : ListView(

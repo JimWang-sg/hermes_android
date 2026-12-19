@@ -87,7 +87,7 @@ class _LoginPageState extends State<LoginPage> {
                       ]),
                 ),
                 if (busy && usingId == c.id)
-                  const RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary)))
+                  RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary)))
                 else
                   ic(tb.ArrowLeft.new, size: 16, color: D.faint),
               ]),

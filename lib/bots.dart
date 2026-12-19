@@ -448,7 +448,7 @@ class BotRowTile extends StatelessWidget {
                 ),
                 if (opening) ...[
                   const SizedBox(width: 10),
-                  const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: D.accent)),
+                  SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: D.accent)),
                 ],
               ]),
             ),

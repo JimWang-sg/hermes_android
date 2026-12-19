@@ -24,7 +24,7 @@ class AttachChip extends StatelessWidget {
                 if (a.uploading)
                   Container(
                     color: Colors.black.withValues(alpha: 0.45),
-                    child: const Center(
+                    child: Center(
                         child: RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.8, color: D.fg)))),
                   ),
               ]),
@@ -35,7 +35,7 @@ class AttachChip extends StatelessWidget {
             end: -6,
             child: Material(
               color: D.surfaceHi,
-              shape: const CircleBorder(side: BorderSide(color: D.bg, width: 2)),
+              shape: CircleBorder(side: BorderSide(color: D.bg, width: 2)),
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () {
@@ -58,7 +58,7 @@ class AttachChip extends StatelessWidget {
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         a.uploading
-            ? const RepaintBoundary(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent)))
+            ? RepaintBoundary(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent)))
             : Tooltip(
                 message: a.error == null ? a.name : '上传失败，重新发送可重试：${a.error}',
                 child: ic(a.error == null ? _fileIcon(a.name) : tb.AlertCircle.new,
@@ -173,7 +173,7 @@ class _VideoCardState extends State<VideoCard> {
                     color: Colors.black,
                     child: Center(
                       child: _loading
-                          ? const RepaintBoundary(
+                          ? RepaintBoundary(
                               child: SizedBox(
                                   width: 26,
                                   height: 26,
@@ -215,7 +215,7 @@ class _VideoCardState extends State<VideoCard> {
               Expanded(
                 child: VideoProgressIndicator(c,
                     allowScrubbing: true,
-                    colors: const VideoProgressColors(
+                    colors: VideoProgressColors(
                         playedColor: D.accent,
                         bufferedColor: D.borderSoft,
                         backgroundColor: D.borderSoft)),
@@ -452,7 +452,7 @@ class _InlineImageState extends State<InlineImage> {
       height: 120,
       alignment: Alignment.center,
       child: _busy
-          ? const RepaintBoundary(
+          ? RepaintBoundary(
               child: SizedBox(
                   width: 20,
                   height: 20,
@@ -608,7 +608,7 @@ class _ServerVideoCardState extends State<ServerVideoCard> {
         height: 120,
         alignment: Alignment.center,
         child: _busy
-            ? const RepaintBoundary(
+            ? RepaintBoundary(
                 child: SizedBox(
                     width: 20,
                     height: 20,
@@ -725,7 +725,7 @@ class _MediaCardState extends State<MediaCard> {
                 ]),
               ),
               busy
-                  ? const RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.8, color: D.accent)))
+                  ? RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.8, color: D.accent)))
                   : ic(bytes == null ? tb.Download.new : tb.Share.new, size: 17),
             ]),
           ),
