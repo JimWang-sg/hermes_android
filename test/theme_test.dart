@@ -31,22 +31,22 @@ void main() {
   test('markdown theme follows the palette and styles table headers', () {
     themeLight.value = false;
     final dark = mdThemeData();
-    final darkTable = dark.styleSheet?.table;
-    expect(darkTable?.headerBackground, isNotNull);
-    expect(darkTable?.headerBackground, D.surfaceHi);
+    final darkTable = dark.styleSheet.table!;
+    expect(darkTable.headerBackground, isNotNull);
+    expect(darkTable.headerBackground, D.surfaceHi);
     // The header foreground is set explicitly (not left to the pale default).
-    expect(darkTable?.headerTextStyle?.color, isNotNull);
+    expect(darkTable.headerTextStyle?.color, isNotNull);
 
     themeLight.value = true;
     final light = mdThemeData();
-    expect(light.styleSheet?.table?.headerBackground, D.surfaceHi);
-    expect(light.styleSheet?.table?.headerBackground, isNot(darkTable?.headerBackground));
+    expect(light.styleSheet.table!.headerBackground, D.surfaceHi);
+    expect(light.styleSheet.table!.headerBackground, isNot(darkTable.headerBackground));
   });
 
   test('table header stays readable against its background in both themes', () {
     for (final light in [false, true]) {
       themeLight.value = light;
-      final t = mdThemeData().styleSheet!.table!;
+      final t = mdThemeData().styleSheet.table!;
       final bg = t.headerBackground!;
       final fg = t.headerTextStyle!.color!;
       final contrast = (bg.computeLuminance() - fg.computeLuminance()).abs();
