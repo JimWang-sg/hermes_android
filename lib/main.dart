@@ -1022,6 +1022,29 @@ class _MessageTileState extends State<MessageTile> {
                 style: txt(11.5, color: D.muted, height: 1.5).copyWith(fontFamily: 'monospace')),
           ),
         );
+      case 'notice':
+        // Neutral system notice (e.g. "Background Process Finished: ...").
+        // Only a notice whose text reports a failure gets the alert treatment.
+        final failed = RegExp(r'fail|error|失败|异常|exit code [1-9]|退出码 [1-9]', caseSensitive: false).hasMatch(it.text);
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: failed ? D.danger.withValues(alpha: 0.08) : D.surfaceHi.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(D.rMd),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: ic(failed ? tb.AlertCircle.new : tb.InfoCircle.new, size: 15, color: failed ? D.danger : D.muted),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: SelectableText(it.text,
+                  textDirection: _dirOf(it.text), style: txt(12.5, color: failed ? D.fg : D.muted, height: 1.5)),
+            ),
+          ]),
+        );
       default:
         return Container(
           width: double.infinity,
