@@ -1237,7 +1237,9 @@ class DCodeBlock extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF100E0D),
+        // Deep ink in dark mode; a raised paper tone in light mode so the
+        // dark code text stays readable instead of black-on-black.
+        color: themeLight.value ? D.surfaceHi : const Color(0xFF100E0D),
         borderRadius: BorderRadius.circular(D.rMd),
         border: Border.all(color: D.borderSoft),
       ),

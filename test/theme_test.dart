@@ -69,4 +69,13 @@ void main() {
     expect(find.textContaining('名称', findRichText: true), findsOneWidget);
     expect(find.textContaining('乙', findRichText: true), findsOneWidget);
   });
+
+  test('code block body follows the theme and keeps text readable', () {
+    for (final light in [false, true]) {
+      themeLight.value = light;
+      final bg = light ? D.surfaceHi : const Color(0xFF100E0D);
+      final contrast = (bg.computeLuminance() - D.fg.computeLuminance()).abs();
+      expect(contrast, greaterThan(0.35), reason: 'light=$light');
+    }
+  });
 }
