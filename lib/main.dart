@@ -883,6 +883,7 @@ class _MessageTileState extends State<MessageTile> {
                   linkifyBareUrls(body),
                   textDirection: _dirOf(body),
                   style: txt(15, height: 1.7),
+                  useDollarSignsForLatex: true,
                   inlinePatterns: [chatUrlPattern(context)],
                   onLinkTap: (url, _) => openChatLink(context, url),
                   imageBuilder: (context, url, width, height) {
@@ -1030,6 +1031,16 @@ final _mdTheme = GptMarkdownThemeData(
     borderWidth: 1,
     borderRadius: Radius.circular(6),
     fontSizeFactor: 0.88,
+  ),
+  // `$...$` inline and `$$...$$` display formulas are rendered by the LaTeX
+  // engine instead of being shown as source; wide display formulas scroll
+  // sideways rather than overflowing the bubble.
+  styleSheet: GptMarkdownStyleSheet(
+    latex: LatexStyle(
+      textStyle: txt(15.5, height: 1.5),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      scrollBlockHorizontally: true,
+    ),
   ),
 );
 
