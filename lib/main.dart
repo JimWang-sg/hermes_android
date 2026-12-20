@@ -221,6 +221,7 @@ class _BootState extends State<Boot> {
       locked = bio;
       ready = true;
     });
+    if (a != null) unawaited(refreshGatewayName());
     if (bio) unawaited(_unlock());
   }
 
@@ -230,6 +231,7 @@ class _BootState extends State<Boot> {
 
   Future<void> _afterFirstLogin(HermesApi a) async {
     setState(() => api = a);
+    unawaited(refreshGatewayName());
     if (!await canUseBiometric() || !mounted) return;
     final yes = await showDDialog<bool>(context, (c) => DDialog(
       title: '生物识别登录',
@@ -254,10 +256,12 @@ class _BootState extends State<Boot> {
             api = n;
             _epoch++;
           });
+          unawaited(refreshGatewayName());
         },
         onLoggedOut: () {
           Navigator.of(context).pop();
           setState(() => api = null);
+          gatewayName.value = '';
         },
       ),
     ));
@@ -288,6 +292,7 @@ class _BootState extends State<Boot> {
       onConnections: _openConnections,
       onLogout: () async {
         await api!.logout();
+        gatewayName.value = '';
         setState(() => api = null);
       },
     );
@@ -572,7 +577,7 @@ class TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = store.sid == null ? 'Hermes' : (store.title.isEmpty ? '新建会话' : store.title);
     final link = store.gw.state;
-    final sub = topBarSubtitle(link, hostOf(store.gw.api.baseUrl));
+    final host = hostOf(store.gw.api.baseUrl);
     return DGlass(
       margin: const EdgeInsets.fromLTRB(8, 6, 8, 2),
       pad: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -592,21 +597,29 @@ class TopBar extends StatelessWidget {
             if (store.sid != null && store.currentBot != null)
               BotStatus(key: const ValueKey('bot-header-status'), working: store.botWorking(store.currentBot!))
             else if (store.sid != null)
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(color: linkColor(link), shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(sub,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textDirection: dDirOf(sub),
-                      style: txt(11, color: D.muted, height: 1.25)),
-                ),
-              ]),
+              // Prefer the gateway's saved name; fall back to its host until
+              // the name has been read from storage.
+              ValueListenableBuilder<String>(
+                valueListenable: gatewayName,
+                builder: (context, name, _) {
+                  final sub = topBarSubtitle(link, gatewayLabel(name, host));
+                  return Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(color: linkColor(link), shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(sub,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: dDirOf(sub),
+                          style: txt(11, color: D.muted, height: 1.25)),
+                    ),
+                  ]);
+                },
+              ),
           ]),
         ),
         if (store.sid != null) ...[
@@ -633,6 +646,9 @@ String hostOf(String baseUrl) {
   if (u == null || u.host.isEmpty) return baseUrl.trim();
   return u.hasPort ? '${u.host}:${u.port}' : u.host;
 }
+
+/// Header label for the active gateway: its saved name, else its host.
+String gatewayLabel(String name, String host) => name.trim().isNotEmpty ? name.trim() : host;
 
 /// Header subtitle: "在线 · host", "重连中 · host", "未连接 · host".
 String topBarSubtitle(LinkState st, String host) {

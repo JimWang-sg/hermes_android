@@ -280,7 +280,8 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
       return null;
     }
     return HermesApi(Connections.normalizeUrl(url.text), user.text.trim(), pass.text)
-      ..connId = widget.existing?.id;
+      ..connId = widget.existing?.id
+      ..connName = name.text.trim();
   }
 
   Future<void> _test() async {

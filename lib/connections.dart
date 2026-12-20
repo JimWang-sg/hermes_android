@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'log.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// One saved gateway (server) the app can talk to.
@@ -48,6 +49,26 @@ class MemoryConnKv implements ConnKv {
     } else {
       m[key] = value;
     }
+  }
+}
+
+/// Display name of the active gateway ('' when none is saved). A notifier so
+/// the chat header can show the name without awaiting storage on every build.
+final ValueNotifier<String> gatewayName = ValueNotifier<String>('');
+
+/// Re-reads the active gateway's name into [gatewayName]. Call after login,
+/// a gateway switch, or an edit that saved a new name.
+Future<void> refreshGatewayName() async {
+  try {
+    final c = await Connections.instance.active();
+    if (c == null) {
+      gatewayName.value = '';
+      return;
+    }
+    final n = c.name.trim();
+    gatewayName.value = n.isEmpty ? Connections.defaultName(c.url) : n;
+  } catch (e) {
+    AppLog.i.write('connections.name', e);
   }
 }
 
@@ -173,6 +194,16 @@ class Connections {
     if (uri == null) return base;
     if (!uri.hasPort && uri.scheme == 'http') base = '$base:9131';
     return base;
+  }
+
+  /// Name to store for a gateway: an explicit edit wins, else the existing
+  /// name, else the host. Blank input never wipes a saved name.
+  static String nameFor({String? wanted, String? prior, required String url}) {
+    final w = (wanted ?? '').trim();
+    if (w.isNotEmpty) return w;
+    final p = (prior ?? '').trim();
+    if (p.isNotEmpty) return p;
+    return defaultName(url);
   }
 
   static String defaultName(String url) {

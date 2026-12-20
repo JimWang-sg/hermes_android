@@ -47,6 +47,10 @@ class HermesApi {
   /// Id of the saved gateway this session belongs to (see [Connections]).
   String? connId;
 
+  /// Display name to store for this gateway when [save] runs (null keeps the
+  /// existing name, or falls back to the host for a brand-new gateway).
+  String? connName;
+
   static const _store = FlutterSecureStorage();
   static const _timeout = Duration(seconds: 20);
 
@@ -75,7 +79,7 @@ class HermesApi {
           : (await s.list()).where((c) => c.id == connId).firstOrNull;
       final c = Conn(
         id: connId ?? Connections.newId(),
-        name: prior?.name ?? Connections.defaultName(baseUrl),
+        name: Connections.nameFor(wanted: connName, prior: prior?.name, url: baseUrl),
         url: baseUrl,
         user: user,
         pass: pass,
