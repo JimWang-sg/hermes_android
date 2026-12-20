@@ -51,6 +51,34 @@ void main() {
     });
   });
 
+  group('directory filter and recent list', () {
+    final rows = <Map<String, dynamic>>[
+      {'name': 'report.pdf', 'path': '/w/report.pdf'},
+      {'name': 'Notes.md', 'path': '/w/Notes.md'},
+      {'name': 'shots', 'path': '/w/shots', 'isDirectory': true},
+    ];
+
+    test('resFilter matches a case-insensitive substring, blank keeps all', () {
+      expect(resFilter(rows, '').length, 3);
+      expect(resFilter(rows, 'REPORT').single['name'], 'report.pdf');
+      expect(resFilter(rows, 'notes').single['name'], 'Notes.md');
+      expect(resFilter(rows, 'zzz'), isEmpty);
+    });
+
+    test('resPushRecent moves the directory to the front and caps the list', () {
+      final r = resPushRecent(['/a', '/b', '/c'], '/b');
+      expect(r, ['/b', '/a', '/c']);
+      expect(resPushRecent(r, '/b'), r);
+      expect(resPushRecent(r, ''), r);
+      var many = <String>[];
+      for (var i = 0; i < 12; i++) {
+        many = resPushRecent(many, '/d$i');
+      }
+      expect(many.length, 8);
+      expect(many.first, '/d11');
+    });
+  });
+
   group('store.referenceFile', () {
     test('adds an @file reference without uploading', () async {
       final gw = RecordingGateway();

@@ -862,16 +862,15 @@ class HermesStore extends ChangeNotifier {
     }
     notifyListeners();
     try {
-      // session.steer is fenced to the running execution: the gateway requires
-      // an int `execution_generation` and answers invalid_params without it
-      // (that is what made the 指引 button always fail). session.info carries
-      // the current generation for every turn.
+      // session.steer only needs the session and the text; newer gateways also
+      // accept `execution_generation` to fence the correction to a turn, but
+      // most never send one (execGen stays null), so it is optional — requiring
+      // it made the 指引 button fail on every turn.
       final gen = execGen;
-      if (steer && gen == null) throw '会话状态未同步，请重新打开会话后再试';
       final result = await gw.call(steer ? 'session.steer' : 'prompt.submit', {
         'session_id': sessionId,
         'text': payload,
-        if (steer) 'execution_generation': gen,
+        if (steer && gen != null) 'execution_generation': gen,
       });
       // prompt.submit's admission receipt carries the new turn's generation.
       if (!steer && result is Map && result['execution_generation'] is int) {
@@ -1139,9 +1138,34 @@ class HermesStore extends ChangeNotifier {
   /// travel with it; accepted corrections render as user cards, not thinking.
   Future<bool> steer(String text) => _sendDraft(text.trim(), steer: true);
 
-  Future<void> retryQueue() => _drainQueue();
+  Future<void> retryQueue() {
+    _cancelQueueRetry();
+    return _drainQueue();
+  }
 
   QueuedTurn? _draining;
+  Timer? _queueRetry;
+  int _queueRetryStep = 0;
+
+  /// A queued turn can be refused right after the previous turn's completion
+  /// (the gateway may still be settling, or briefly not own the chat). Without
+  /// a retry the queue stayed stuck until the user tapped 重发队列.
+  void _scheduleQueueRetry() {
+    if (_queueRetry != null || queued.isEmpty || sid == null) return;
+    if (_queueRetryStep >= 5) return;
+    final wait = Duration(milliseconds: 800 * (1 << _queueRetryStep));
+    _queueRetryStep++;
+    _queueRetry = Timer(wait, () {
+      _queueRetry = null;
+      if (!running && !submitting) unawaited(_drainQueue());
+    });
+  }
+
+  void _cancelQueueRetry() {
+    _queueRetry?.cancel();
+    _queueRetry = null;
+    _queueRetryStep = 0;
+  }
 
   Future<void> _drainQueue() async {
     if (queued.isEmpty || sid == null || running || submitting || _draining != null) return;
@@ -1164,7 +1188,12 @@ class HermesStore extends ChangeNotifier {
       } else {
         accepted = await _deliver(next.sessionId, next.text, next.files);
       }
-      if (accepted) queued.remove(next);
+      if (accepted) {
+        queued.remove(next);
+        _cancelQueueRetry();
+      } else if (queued.contains(next)) {
+        _scheduleQueueRetry();
+      }
     } finally {
       _draining = null;
       notifyListeners();
@@ -1759,6 +1788,11 @@ class HermesStore extends ChangeNotifier {
       _idleStreak = 0;
       _busyStreak = 0;
     }
+    // Recovery path: an idle session with a waiting queue drains on its own
+    // (covers a missed completion event or a retry that gave up too early).
+    if (!running && !submitting && _queueRetry == null && queued.any((q) => q.sessionId == sid)) {
+      unawaited(_drainQueue());
+    }
   }
 
   void _onEvent(Map<String, dynamic> e) {
@@ -1981,6 +2015,7 @@ class HermesStore extends ChangeNotifier {
     _disposed = true;
     _activeTimer?.cancel();
     _botsTimer?.cancel();
+    _queueRetry?.cancel();
     _bgTimer?.cancel();
     _sessTimer?.cancel();
     for (final t in _linger.values) {

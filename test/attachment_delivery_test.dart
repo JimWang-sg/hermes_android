@@ -267,11 +267,15 @@ void main() {
     },
   );
 
-  test('steer without a known generation asks to reopen instead of sending', () async {
+  test('steer works without a known generation and omits the optional field', () async {
+    // session.steer only needs session_id + text; execution_generation is an
+    // optional fence that most gateways never publish.
     store.execGen = null;
     store.running = true;
-    expect(await store.steer('along this line'), isFalse);
-    expect(gw.calls.where((c) => c.method == 'session.steer'), isEmpty);
+    expect(await store.steer('along this line'), isTrue);
+    final call = gw.calls.singleWhere((c) => c.method == 'session.steer');
+    expect(call.params['text'], 'along this line');
+    expect(call.params.containsKey('execution_generation'), isFalse);
   });
 
   test(

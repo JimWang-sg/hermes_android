@@ -78,6 +78,19 @@ String resTimeLabel(num mtimeMs) {
   return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
 }
 
+/// Filters directory rows by a case-insensitive name substring.
+List<Map<String, dynamic>> resFilter(List<Map<String, dynamic>> entries, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return entries;
+  return entries.where((e) => (e['name'] ?? '').toString().toLowerCase().contains(q)).toList();
+}
+
+/// Moves [dir] to the front of the recent list, de-duplicated and capped.
+List<String> resPushRecent(List<String> recent, String dir, {int max = 8}) {
+  if (dir.isEmpty) return recent;
+  return [dir, ...recent.where((p) => p != dir)].take(max).toList();
+}
+
 IconCtor _resIcon(bool isDir, ResKind kind) {
   if (isDir) return tb.Folder.new;
   return switch (kind) {
@@ -108,11 +121,79 @@ class _ResourcesPageState extends State<ResourcesPage> {
   final Set<String> _picked = {};
   final Map<String, String> _roots = {};
   String _rootLabel = '';
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+  final Map<String, Map<String, dynamic>?> _stats = {};
+  int _statGen = 0;
+  List<String> _recent = const [];
+
+  static const _recentKey = 'res.recent';
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadRecent());
     _boot();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadRecent() async {
+    try {
+      final raw = await Connections.instance.kv.read(_recentKey);
+      if (raw == null || raw.isEmpty) return;
+      final arr = jsonDecode(raw);
+      if (arr is List && mounted) setState(() => _recent = arr.whereType<String>().toList());
+    } catch (e) {
+      AppLog.i.write('res.recent', e);
+    }
+  }
+
+  Future<void> _remember(String dir) async {
+    if (dir.isEmpty) return;
+    final next = resPushRecent(_recent, dir);
+    if (mounted) setState(() => _recent = next);
+    try {
+      await Connections.instance.kv.write(_recentKey, jsonEncode(next));
+    } catch (e) {
+      AppLog.i.write('res.recent', e);
+    }
+  }
+
+  /// Size + mtime for the visible files, fetched with at most 4 requests in
+  /// flight and cached per path (the list endpoint carries no metadata).
+  Future<void> _loadStats(List<Map<String, dynamic>> rows) async {
+    final api = _api;
+    if (api == null) return;
+    final gen = _statGen;
+    final todo = <String>[];
+    for (final e in rows) {
+      if (e['isDirectory'] == true || e['is_directory'] == true) continue;
+      final p = (e['path'] ?? '').toString();
+      if (p.isEmpty || _stats.containsKey(p)) continue;
+      todo.add(p);
+      if (todo.length >= 200) break;
+    }
+    if (todo.isEmpty) return;
+    var i = 0;
+    Future<void> worker() async {
+      while (i < todo.length) {
+        final p = todo[i++];
+        if (gen != _statGen) return;
+        try {
+          _stats[p] = await api.fsStat(p);
+        } catch (_) {
+          _stats[p] = null;
+        }
+        if (mounted && gen == _statGen) setState(() {});
+      }
+    }
+
+    await Future.wait([for (var k = 0; k < 4 && k < todo.length; k++) worker()]);
   }
 
   Future<void> _boot() async {
@@ -156,6 +237,9 @@ class _ResourcesPageState extends State<ResourcesPage> {
       _loading = true;
       _error = null;
       _picked.clear();
+      _query = '';
+      _search.clear();
+      _statGen++;
     });
     try {
       final list = await api.fsList(dir);
@@ -178,6 +262,8 @@ class _ResourcesPageState extends State<ResourcesPage> {
         _loading = false;
         if (label != null) _rootLabel = label;
       });
+      unawaited(_loadStats(rows));
+      unawaited(_remember(dir));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -265,6 +351,7 @@ class _ResourcesPageState extends State<ResourcesPage> {
             const _PageBar(title: '资源'),
             _rootsBar(),
             _crumbBar(),
+            _searchBar(),
             Expanded(child: _body()),
             if (_picked.isNotEmpty) _actionBar(),
           ]),
@@ -281,6 +368,7 @@ class _ResourcesPageState extends State<ResourcesPage> {
           children: [
             _rootChip('本会话产物', null),
             for (final e in _roots.entries) _rootChip(e.key, e.value),
+            if (_recent.isNotEmpty) _rootChip('最近', '__recent__'),
           ],
         ),
       );
@@ -298,6 +386,8 @@ class _ResourcesPageState extends State<ResourcesPage> {
             H.fire(Hx.light);
             if (path == null) {
               unawaited(showArtifactsSheet(context, widget.store));
+            } else if (path == '__recent__') {
+              unawaited(_showRecent());
             } else {
               unawaited(_open(path, label: label));
             }
@@ -382,11 +472,15 @@ class _ResourcesPageState extends State<ResourcesPage> {
     if (_entries.isEmpty) {
       return Center(child: Text('此目录没有文件', textDirection: TextDirection.ltr, style: txt(13, color: D.muted)));
     }
+    final shown = resFilter(_entries, _query);
+    if (shown.isEmpty) {
+      return Center(child: Text('没有匹配「$_query」的文件', textDirection: dDirOf(_query), style: txt(13, color: D.muted)));
+    }
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
-      itemCount: _entries.length,
+      itemCount: shown.length,
       separatorBuilder: (_, _) => const SizedBox(height: 4),
-      itemBuilder: (c, i) => _row(_entries[i]),
+      itemBuilder: (c, i) => _row(shown[i]),
     );
   }
 
@@ -420,11 +514,14 @@ class _ResourcesPageState extends State<ResourcesPage> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textDirection: dDirOf(name),
-                  style: txt(14, weight: FontWeight.w500)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: dDirOf(name),
+                    style: txt(14, weight: FontWeight.w500)),
+                if (!isDir) _rowMeta(path),
+              ]),
             ),
             if (isDir)
               ic(tb.ChevronRight.new, size: 17, color: D.faint)
@@ -444,6 +541,66 @@ class _ResourcesPageState extends State<ResourcesPage> {
         ),
       ),
     );
+  }
+
+  Widget _searchBar() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        child: DGlass(
+          radius: 18,
+          tint: G.cardTint,
+          pad: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(children: [
+            ic(tb.Search.new, size: 16, color: D.faint),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _search,
+                onChanged: (v) => setState(() => _query = v.trim()),
+                style: txt(13.5),
+                cursorColor: D.accent,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: '搜索当前目录',
+                  hintStyle: txt(13.5, color: D.faint),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                ),
+              ),
+            ),
+            if (_query.isNotEmpty)
+              DIconBtn(
+                icon: tb.X.new,
+                size: 28,
+                tooltip: '清除搜索',
+                onPressed: () {
+                  _search.clear();
+                  setState(() => _query = '');
+                },
+              ),
+          ]),
+        ),
+      );
+
+  Widget _rowMeta(String path) {
+    final st = _stats[path];
+    if (st == null) return const SizedBox(height: 2);
+    final size = st['size'];
+    final mt = st['mtimeMs'];
+    final bits = <String>[
+      if (size is num) resSizeLabel(size),
+      if (mt is num) resTimeLabel(mt),
+    ];
+    if (bits.isEmpty) return const SizedBox(height: 2);
+    return Padding(
+      padding: const EdgeInsets.only(top: 1),
+      child: Text(bits.join(' · '), textDirection: TextDirection.ltr, style: txt(11.5, color: D.faint)),
+    );
+  }
+
+  Future<void> _showRecent() async {
+    final pick = await showDSheet<String>(context, (c) => _RecentPanel(recent: _recent));
+    if (pick != null && mounted) unawaited(_open(pick));
   }
 
   Widget _actionBar() => Padding(
@@ -662,6 +819,91 @@ class _ResourcePreviewState extends State<_ResourcePreview> {
                 },
               ),
             ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Recent directories sheet: tap a row to jump there.
+class _RecentPanel extends StatelessWidget {
+  const _RecentPanel({required this.recent});
+  final List<String> recent;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: DGlass(
+          height: h * 0.5,
+          radius: 30,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
+              ),
+            ),
+            Row(children: [
+              ic(tb.Clock.new, size: 17, color: D.accent),
+              const SizedBox(width: 8),
+              Expanded(child: Text('最近访问', textDirection: TextDirection.ltr, style: txt(15, weight: FontWeight.w700))),
+              DIconBtn(icon: tb.X.new, size: 34, tooltip: '关闭', onPressed: () => Navigator.of(context).pop()),
+            ]),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView.separated(
+                itemCount: recent.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 4),
+                itemBuilder: (c, i) {
+                  final p = recent[i];
+                  final name = p.split('/').where((s) => s.isNotEmpty).lastOrNull ?? p;
+                  return Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(D.rMd),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(D.rMd),
+                      onTap: () {
+                        H.fire(Hx.light);
+                        Navigator.of(context).pop(p);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                        child: Row(children: [
+                          ic(tb.Folder.new, size: 17, color: D.accent),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textDirection: dDirOf(name),
+                                  style: txt(14, weight: FontWeight.w500)),
+                              Text(p,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textDirection: TextDirection.ltr,
+                                  style: txt(11.5, color: D.faint)),
+                            ]),
+                          ),
+                          ic(tb.ChevronRight.new, size: 17, color: D.faint),
+                        ]),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           ]),
         ),
       ),
