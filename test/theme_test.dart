@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:hermes_mobile/design.dart';
+import 'package:hermes_mobile/glass.dart';
 import 'package:hermes_mobile/api.dart';
 import 'package:hermes_mobile/main.dart';
 import 'package:hermes_mobile/store.dart';
@@ -129,6 +130,23 @@ void main() {
     themeLight.value = true;
     await tester.pump();
     expect(probeKey.currentState, same(before));
+  });
+
+  testWidgets('DAmbient repaints its backdrop when the palette flips', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: ValueListenableBuilder<bool>(
+        valueListenable: themeLight,
+        builder: (_, __, ___) => DAmbient(child: const SizedBox()),
+      ),
+    ));
+    CustomPainter ambient() =>
+        tester.widgetList<CustomPaint>(find.byType(CustomPaint)).firstWhere((c) => c.painter != null).painter!;
+    final p0 = ambient();
+    themeLight.value = true;
+    await tester.pump();
+    final p1 = ambient();
+    expect(identical(p0, p1), isFalse);
+    expect(p1.shouldRepaint(p0), isTrue);
   });
 }
 

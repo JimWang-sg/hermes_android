@@ -288,14 +288,18 @@ class DAmbient extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Stack(fit: StackFit.expand, children: [
-      const Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _AmbientPainter()))),
+      // Not const: the painter carries the palette generation so a light/dark
+      // flip actually repaints the backdrop instead of keeping the old one.
+      Positioned.fill(
+          child: RepaintBoundary(child: CustomPaint(painter: _AmbientPainter(themeLight.value)))),
       child,
     ]);
   }
 }
 
 class _AmbientPainter extends CustomPainter {
-  const _AmbientPainter();
+  const _AmbientPainter(this.light);
+  final bool light;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -319,7 +323,7 @@ class _AmbientPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _AmbientPainter old) => old.light != light;
 }
 
 /// Reports the laid-out size of [child] after each layout pass. Used to pad
