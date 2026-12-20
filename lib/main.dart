@@ -787,7 +787,6 @@ Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
 Future<void> showSessionMenu(BuildContext context, HermesStore store) async {
   final pick = await showDSheet<String>(context, (c) => _SessionMenuPanel());
   if (pick == null || !context.mounted) return;
-  if (pick == 'find') findInSessionTick.value++;
   if (pick == 'rename') await renameSessionFlow(context, store);
   if (pick == 'close') await closeSessionFlow(context, store);
 }
@@ -835,7 +834,6 @@ class _SessionMenuPanel extends StatelessWidget {
                 decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
               ),
             ),
-            row(tb.Search.new, '搜索会话内容', 'find', D.fg),
             row(tb.Pencil.new, '修改会话标题', 'rename', D.fg),
             row(tb.CircleX.new, '关闭此会话', 'close', D.danger),
           ]),
