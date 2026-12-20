@@ -187,4 +187,30 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  testWidgets('composer follows an in-place store swap (gateway switch)', (tester) async {
+    final gwA = RecordingGateway();
+    final gwB = RecordingGateway();
+    final a = HermesStore(gwA)..sid = 's1';
+    final b = HermesStore(gwB)..sid = 's1';
+    addTearDown(() {
+      a.dispose();
+      b.dispose();
+    });
+    Widget build(HermesStore s) =>
+        MaterialApp(home: Scaffold(body: Composer(store: s, api: gwA.api)));
+    await tester.pumpWidget(build(a));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'hello');
+    await tester.pump();
+    expect(a.currentDraft, 'hello');
+
+    await tester.pumpWidget(build(b));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'world');
+    await tester.pump();
+    expect(b.currentDraft, 'world');
+    expect(a.currentDraft, 'hello', reason: 'the old store must stop receiving edits');
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -82,13 +82,6 @@ void main() {
     }
   });
 
-  test('homeKey does not depend on the theme, so a switch keeps HomePage state', () {
-    final k = homeKey(0, 'c1', 'http://gw:8787', 'u');
-    themeLight.value = true;
-    expect(homeKey(0, 'c1', 'http://gw:8787', 'u'), k);
-    expect(k.contains('true'), isFalse);
-  });
-
   testWidgets('drawer 白天模式 toggle flips the theme without dropping the page', (tester) async {
     final gw = _IdleGw();
     final store = HermesStore(gw)..sid = 'session-a';

@@ -24,12 +24,23 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   @override
   void initState() {
     super.initState();
-    () async {
-      try {
-        final act = await Connections.instance.active();
-        if (mounted) setState(() => _connName = act?.name);
-      } catch (e) { AppLog.i.write('home.connName', e); }
-    }();
+    unawaited(_readConnName());
+  }
+
+  @override
+  void didUpdateWidget(SessionsDrawer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.store, widget.store)) _readConnName();
+  }
+
+  /// The gateway's saved name (falls back to the host), read once per gateway.
+  Future<void> _readConnName() async {
+    try {
+      final act = await Connections.instance.active();
+      if (mounted) setState(() => _connName = act?.name);
+    } catch (e) {
+      AppLog.i.write('home.connName', e);
+    }
   }
 
   /// Refresh with visible feedback: the glyph spins for the duration, then a

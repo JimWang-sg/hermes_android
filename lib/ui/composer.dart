@@ -27,6 +27,19 @@ class _ComposerState extends State<Composer> {
     _loadDraft();
   }
 
+  @override
+  void didUpdateWidget(Composer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.store, widget.store)) {
+      // Gateway switched in place: move the listener to the new store and
+      // load the new gateway's draft for the same (empty) session slot.
+      oldWidget.store.removeListener(_onStore);
+      widget.store.addListener(_onStore);
+      _draftKey = null;
+      _loadDraft();
+    }
+  }
+
   void _onText() {
     setState(() {});
     if (_draftKey == widget.store.draftKey) widget.store.saveDraft(ctl.text);

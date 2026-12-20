@@ -175,10 +175,6 @@ class HermesApp extends StatelessWidget {
   }
 }
 
-/// Identity of the home page's state: one per gateway switch, never per theme.
-String homeKey(int epoch, String? connId, String baseUrl, String user) =>
-    '$epoch|$connId|$baseUrl|$user';
-
 /// Loads saved credentials; routes to login or home.
 class Boot extends StatefulWidget {
   const Boot({super.key});
@@ -190,7 +186,6 @@ class _BootState extends State<Boot> {
   HermesApi? api;
   bool ready = false;
   bool locked = false;
-  int _epoch = 0; // bumps on every gateway switch so HomePage rebuilds its store
 
   @override
   void initState() {
@@ -252,10 +247,7 @@ class _BootState extends State<Boot> {
         api: a,
         onSwitched: (n) {
           Navigator.of(context).pop();
-          setState(() {
-            api = n;
-            _epoch++;
-          });
+          setState(() => api = n);
           unawaited(refreshGatewayName());
         },
         onLoggedOut: () {
@@ -285,9 +277,10 @@ class _BootState extends State<Boot> {
       );
     }
     return HomePage(
-      // Keyed by the gateway only: a theme switch must never dispose this
-      // state (store, socket, open conversation) and rebuild the page tree.
-      key: ValueKey(homeKey(_epoch, api!.connId, api!.baseUrl, api!.user)),
+      // One state for the whole session: theme flips rebuild in place and a
+      // gateway switch rebinds the store inside didUpdateWidget, so the page
+      // (and its background service) is never torn down.
+      key: const ValueKey('home'),
       api: api!,
       onConnections: _openConnections,
       onLogout: () async {
@@ -312,22 +305,37 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final backgroundConnection = BackgroundConnection();
-  late final Gateway gw;
-  late final HermesStore store;
+  late Gateway gw;
+  late HermesStore store;
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
-  @override
-  void initState() {
-    super.initState();
+  /// Builds the socket + store pair for the current gateway. Kept separate so
+  /// a gateway switch can rebind in place (see [didUpdateWidget]) instead of
+  /// tearing down the page — the background service must stay up.
+  void _bindGateway() {
     currentApi = widget.api;
     gw = Gateway(widget.api);
     store = HermesStore(gw);
     store.addListener(_toast);
     store.addListener(_pullOffer);
+    gw.addListener(_backgroundStatus);
+  }
+
+  void _unbindGateway() {
+    store.removeListener(_toast);
+    store.removeListener(_pullOffer);
+    gw.removeListener(_backgroundStatus);
+    store.dispose();
+    gw.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _bindGateway();
     WidgetsBinding.instance.addObserver(this);
     backgroundConnection.onNetworkAvailable = () => unawaited(gw.ensureHealthy());
     backgroundConnection.listen();
-    gw.addListener(_backgroundStatus);
     unawaited(_startBackground());
     gw.connect();
     Notify.i.tapped.addListener(_openTapped);
@@ -335,6 +343,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _openTapped();
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => scaffoldKey.currentState?.openDrawer());
+    }
+  }
+
+  @override
+  void didUpdateWidget(HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.api, widget.api)) {
+      // Same page, new gateway: swap the socket + store underneath it. The
+      // old page used to be destroyed and rebuilt here, which raced the
+      // foreground service (start vs stop in one frame) and killed the app.
+      _unbindGateway();
+      _bindGateway();
+      gw.connect();
+      _backgroundStatus();
     }
   }
 
@@ -444,13 +466,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Notify.i.tapped.removeListener(_openTapped);
-    gw.removeListener(_backgroundStatus);
     unawaited(backgroundConnection.stop());
     backgroundConnection.dispose();
     _topH.dispose();
     _botH.dispose();
-    store.dispose();
-    gw.dispose();
+    _unbindGateway();
     super.dispose();
   }
 
