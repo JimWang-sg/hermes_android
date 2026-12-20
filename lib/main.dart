@@ -19,6 +19,7 @@ import 'package:video_player/video_player.dart';
 
 import 'about.dart';
 import 'api.dart';
+import 'storage.dart';
 import 'chat_links.dart';
 import 'bots.dart';
 import 'connections.dart';
@@ -37,6 +38,7 @@ part 'ui/media.dart';
 part 'ui/connections.dart';
 part 'ui/resources.dart';
 part 'chat_search.dart';
+part 'ui/settings.dart';
 
 // Hermes Desktop tokens (apps/desktop/src/styles.css), resolved from [D] at
 // build time so they follow the light/dark switch.
@@ -81,6 +83,8 @@ Future<void> main() async {
   _applySystemBars();
   runApp(const HermesApp());
   unawaited(Notify.i.init());
+  // Keep downloaded media from growing without bound.
+  unawaited(sweepReceived());
 }
 
 /// Status/navigation bar colours follow the active palette (light bars on the
@@ -120,12 +124,35 @@ ShadColorScheme _scheme() => ShadColorScheme(
 
 Widget ic(IconCtor f, {double size = 18, Color? color}) => f(color: color ?? kMfg, width: size, height: size);
 
-class HermesApp extends StatelessWidget {
+class HermesApp extends StatefulWidget {
   const HermesApp({super.key});
 
   @override
+  State<HermesApp> createState() => _HermesAppState();
+}
+
+class _HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Follow-the-system theme repaints when the phone flips light/dark.
+  @override
+  void didChangePlatformBrightness() => applyThemePref();
+
+  @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
+    return ValueListenableBuilder<double>(
+      valueListenable: fontScale,
+      builder: (context, _, _) => ValueListenableBuilder<bool>(
       valueListenable: themeLight,
       builder: (context, light, _) {
         final shad = ShadThemeData(
@@ -174,6 +201,7 @@ class HermesApp extends StatelessWidget {
       ),
         );
       },
+      ),
     );
   }
 }

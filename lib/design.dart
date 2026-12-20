@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -16,28 +17,80 @@ import 'glass.dart';
 /// toggling it and rebuilding the tree repaints every token at once.
 final ValueNotifier<bool> themeLight = ValueNotifier<bool>(false);
 
+/// Theme choice from Settings: follow the system, or force light / dark.
+final ValueNotifier<String> themePref = ValueNotifier<String>('system');
+
+/// Text scale from Settings (0.92 small, 1.0 standard, 1.12 large). Every
+/// [txt] style multiplies its size by this, so one value rescales the UI.
+final ValueNotifier<double> fontScale = ValueNotifier<double>(1.0);
+
 const _themeStore = FlutterSecureStorage();
 const _themeKey = 'ui.theme.light';
+const _themePrefKey = 'ui.theme.pref';
+const _fontKey = 'ui.font.scale';
+const fontChoices = <double>[0.92, 1.0, 1.12];
 
-/// Restores the saved light/dark choice. Called once from `main()`.
+/// Resolves [themeLight] from the preference (system brightness for 'system').
+void applyThemePref() {
+  final pref = themePref.value;
+  final light = switch (pref) {
+    'light' => true,
+    'dark' => false,
+    _ => PlatformDispatcher.instance.platformBrightness == Brightness.light,
+  };
+  themeLight.value = light;
+}
+
+/// Restores the saved theme and text size. Called once from `main()`.
 Future<void> loadThemePreference() async {
   try {
-    themeLight.value = await _themeStore.read(key: _themeKey) == '1';
+    final pref = await _themeStore.read(key: _themePrefKey);
+    if (pref == 'light' || pref == 'dark' || pref == 'system') {
+      themePref.value = pref!;
+    } else {
+      // Older builds stored only the light/dark switch.
+      final legacy = await _themeStore.read(key: _themeKey);
+      themePref.value = legacy == null ? 'system' : (legacy == '1' ? 'light' : 'dark');
+    }
+    applyThemePref();
   } catch (e) {
     AppLog.i.write('theme.load', e);
   }
+  await loadFontPreference();
 }
 
-/// Switches between light and dark and remembers the choice.
-Future<void> setLightMode(bool on) async {
-  if (themeLight.value == on) return;
-  themeLight.value = on;
+Future<void> loadFontPreference() async {
   try {
-    await _themeStore.write(key: _themeKey, value: on ? '1' : '0');
+    final raw = await _themeStore.read(key: _fontKey);
+    final v = double.tryParse(raw ?? '');
+    if (v != null && fontChoices.any((c) => (c - v).abs() < 0.001)) fontScale.value = v;
+  } catch (e) {
+    AppLog.i.write('font.load', e);
+  }
+}
+
+Future<void> setFontScale(double v) async {
+  if (fontScale.value == v) return;
+  fontScale.value = v;
+  try {
+    await _themeStore.write(key: _fontKey, value: v.toString());
+  } catch (e) {
+    AppLog.i.write('font.save', e);
+  }
+}
+
+Future<void> setThemePref(String pref) async {
+  themePref.value = pref;
+  applyThemePref();
+  try {
+    await _themeStore.write(key: _themePrefKey, value: pref);
   } catch (e) {
     AppLog.i.write('theme.save', e);
   }
 }
+
+/// Switches between light and dark and remembers the choice.
+Future<void> setLightMode(bool on) => setThemePref(on ? 'light' : 'dark');
 
 class _Pal {
   const _Pal({
@@ -496,7 +549,7 @@ Widget ic(IconCtor f, {double size = 18, Color? color, double? w}) =>
     f(color: color ?? D.muted, width: w ?? size, height: w ?? size);
 
 TextStyle txt(double size, {Color? color, FontWeight weight = FontWeight.w400, double height = 1.5}) =>
-    TextStyle(color: color ?? D.fg, fontSize: size, fontWeight: weight, height: height);
+    TextStyle(color: color ?? D.fg, fontSize: size * fontScale.value, fontWeight: weight, height: height);
 
 /// Liquid press: the control squashes slightly wider than tall on touch and
 /// springs back with a small overshoot, like a drop of glass. Transforms

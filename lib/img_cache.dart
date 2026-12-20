@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'storage.dart';
+
 import 'log.dart';
 
 /// Disk + memory cache for chat images, keyed by their source (server path or
@@ -100,6 +102,13 @@ class ImgCache {
       final first = _mem.keys.first;
       _memBytes -= _mem.remove(first)!.length;
     }
+  }
+
+  /// Bytes currently stored on disk.
+  Future<int> diskBytes() async {
+    final d = await _dirReady();
+    if (d == null) return 0;
+    return dirBytes(d);
   }
 
   /// Drops the oldest files once the cache grows past [_diskCap].

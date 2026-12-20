@@ -614,6 +614,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),
                 if (widget.onConnections != null)
                   footerBtn(tb.Server2.new, '网关与连接', widget.onConnections!, value: _connName),
+                  footerBtn(tb.Settings.new, '设置', () => unawaited(openSettings(context))),
                 footerBtn(tb.HelpCircle.new, '关于', () =>
                     showDDialog(context, (c) => ReleaseInfoDialog(baseUrl: widget.store.gw.api.baseUrl))),
                 ValueListenableBuilder<bool>(

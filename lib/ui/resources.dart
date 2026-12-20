@@ -103,6 +103,23 @@ IconCtor _resIcon(bool isDir, ResKind kind) {
   };
 }
 
+/// Visible entries of a directory listing, folders first then by name; dot
+/// files are hidden.
+List<Map<String, dynamic>> resRows(List<Map<String, dynamic>> list) {
+  bool isDir(Map<String, dynamic> e) => e['isDirectory'] == true || e['is_directory'] == true;
+  return list
+      .where((e) {
+        final n = (e['name'] ?? '').toString();
+        return n.isNotEmpty && !n.startsWith('.');
+      })
+      .toList()
+    ..sort((a, b) {
+      final fa = isDir(a), fb = isDir(b);
+      if (fa != fb) return fa ? -1 : 1;
+      return (a['name'] ?? '').toString().toLowerCase().compareTo((b['name'] ?? '').toString().toLowerCase());
+    });
+}
+
 /// Browses the gateway host's files (read only): directories, preview, quote
 /// into the conversation, download to the phone.
 class ResourcesPage extends StatefulWidget {
@@ -113,7 +130,7 @@ class ResourcesPage extends StatefulWidget {
   State<ResourcesPage> createState() => _ResourcesPageState();
 }
 
-class _ResourcesPageState extends State<ResourcesPage> {
+class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserver {
   HermesApi? _api;
   String _dir = '';
   List<Map<String, dynamic>> _entries = const [];
@@ -133,14 +150,48 @@ class _ResourcesPageState extends State<ResourcesPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadRecent());
     _boot();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
+  }
+
+  /// Coming back from the background re-reads the folder, so files written in
+  /// the meantime appear without leaving and re-entering.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _dir.isNotEmpty && !_loading) {
+      unawaited(_reload());
+    }
+  }
+
+  /// Re-reads the current directory in place (pull-to-refresh, app resume):
+  /// keeps the search query and selection, and drops cached stat entries so
+  /// changed files show their new size and time.
+  Future<void> _reload() async {
+    final api = _api;
+    final dir = _dir;
+    if (api == null || dir.isEmpty) return;
+    try {
+      final list = await api.fsList(dir);
+      if (!mounted || _dir != dir) return;
+      final rows = resRows(list);
+      _stats.removeWhere((k, _) => k.startsWith(dir == '/' ? '/' : '$dir/'));
+      setState(() {
+        _entries = rows;
+        _error = null;
+        _statGen++;
+      });
+      unawaited(_loadStats(rows));
+    } catch (e) {
+      if (mounted) DFeedback.show(context, '刷新失败：$e');
+    }
   }
 
   Future<void> _loadRecent() async {
@@ -245,18 +296,7 @@ class _ResourcesPageState extends State<ResourcesPage> {
     try {
       final list = await api.fsList(dir);
       if (!mounted) return;
-      bool isDir(Map<String, dynamic> e) => e['isDirectory'] == true || e['is_directory'] == true;
-      final rows = list
-          .where((e) {
-            final n = (e['name'] ?? '').toString();
-            return n.isNotEmpty && !n.startsWith('.');
-          })
-          .toList()
-        ..sort((a, b) {
-          final fa = isDir(a), fb = isDir(b);
-          if (fa != fb) return fa ? -1 : 1;
-          return (a['name'] ?? '').toString().toLowerCase().compareTo((b['name'] ?? '').toString().toLowerCase());
-        });
+      final rows = resRows(list);
       setState(() {
         _dir = dir;
         _entries = rows;
@@ -477,11 +517,17 @@ class _ResourcesPageState extends State<ResourcesPage> {
     if (shown.isEmpty) {
       return Center(child: Text('没有匹配「$_query」的文件', textDirection: dDirOf(_query), style: txt(13, color: D.muted)));
     }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
-      itemCount: shown.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 4),
-      itemBuilder: (c, i) => _row(shown[i]),
+    return RefreshIndicator(
+      color: kPrimary,
+      backgroundColor: D.surfaceTop,
+      onRefresh: _reload,
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
+        itemCount: shown.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 4),
+        itemBuilder: (c, i) => _row(shown[i]),
+      ),
     );
   }
 
