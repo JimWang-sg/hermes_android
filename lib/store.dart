@@ -148,6 +148,15 @@ class Attachment {
   bool uploading = true;
 }
 
+/// A send or steer the gateway refused. Kept (instead of flashing a toast) so
+/// the transcript can show a persistent bar with 重试 / 关闭.
+class SendFailure {
+  SendFailure(this.text, this.message, {this.steer = false});
+  final String text;
+  final String message;
+  final bool steer;
+}
+
 class QueuedTurn {
   QueuedTurn(this.sessionId, this.text, List<Attachment> files) : files = List.unmodifiable(files);
   final String sessionId;
@@ -270,6 +279,15 @@ class HermesStore extends ChangeNotifier {
 
   bool submitting = false;
   final queued = <QueuedTurn>[];
+
+  /// Last refused send/steer for the open session, shown above the composer.
+  SendFailure? failure;
+
+  /// Sessions whose queued turns are stored on the device, so a turn queued
+  /// before the app was killed is restored when the session is reopened.
+  final Set<String> _persistedQueueSids = {};
+  static const _queuePrefix = 'queue.';
+  String _queueKey(String sessionId) => '$_queuePrefix$sessionId';
 
   /// Queued turns that belong to the open session only: a queue entry belongs to
   /// the session it was queued in and must never show up in another chat.
@@ -452,6 +470,7 @@ class HermesStore extends ChangeNotifier {
   // sheet. Entries live in secure storage on this device only and are merged
   // into the picker list under the server-provided ones.
   static const _customModelsStore = FlutterSecureStorage();
+  static const _queueStore = FlutterSecureStorage();
   static const _customModelsKey = 'custom_models';
   List<ModelOption> customModels = [];
   List<ModelOption> _serverModels = [];
@@ -671,6 +690,7 @@ class HermesStore extends ChangeNotifier {
   }
 
   Future<void> openSession(SessionRow row) {
+    unawaited(_loadQueue(row.id));
     final f = _open(row);
     _openFuture = f;
     f.whenComplete(() {
@@ -689,6 +709,7 @@ class HermesStore extends ChangeNotifier {
     // leak into this one: a stale generation would fence our own steer.
     info = {};
     pending = null;
+    failure = null;
     _loading = true;
     _held.clear();
     if (cached != null) {
@@ -831,6 +852,7 @@ class HermesStore extends ChangeNotifier {
       if (queue) {
         queued.add(QueuedTurn(sessionId, text, selected));
         accepted = true;
+        unawaited(_saveQueue());
         _flash('已排队:将在当前轮次结束后发送');
       } else {
         accepted = await _deliver(sessionId, text, selected, steer: steer);
@@ -879,7 +901,10 @@ class HermesStore extends ChangeNotifier {
       // 'rejected' means the turn ended (or moved to a generation we no longer
       // hold): the text stays in the composer so the user can send it instead.
       if (steer && (result is! Map || result['status'] != 'queued')) throw '本轮已结束或无法加入，请直接发送';
-      if (steer && sid == sessionId) _flash('已指引');
+      if (sid == sessionId) {
+        failure = null;
+        if (steer) _flash('已指引');
+      }
       return true;
     } catch (e) {
       items.remove(item);
@@ -894,7 +919,8 @@ class HermesStore extends ChangeNotifier {
           pendingPull = PullOffer(text, sessionId);
           notifyListeners();
         } else {
-          _flash(steer ? '无法指引：$e' : '无法发送：$e');
+          failure = SendFailure(text, '$e', steer: steer);
+          notifyListeners();
         }
       }
       return false;
@@ -1132,6 +1158,87 @@ class HermesStore extends ChangeNotifier {
   void unqueue(QueuedTurn t) {
     if (!queued.remove(t)) return;
     notifyListeners();
+    unawaited(_saveQueue());
+  }
+
+  /// Re-sends the turn that failed last; the composer's attachments are still
+  /// in place, so only the text is needed.
+  Future<bool> retryFailure() async {
+    final f = failure;
+    if (f == null) return false;
+    failure = null;
+    notifyListeners();
+    final ok = f.steer ? await steer(f.text) : await send(f.text);
+    if (ok) requestDraft('');
+    return ok;
+  }
+
+  void dismissFailure() {
+    if (failure == null) return;
+    failure = null;
+    notifyListeners();
+  }
+
+  /// Writes the queue of every session that has one; sessions whose queue
+  /// emptied get their entry removed (write with null deletes).
+  Future<void> _saveQueue() async {
+    final bySid = <String, List<Map<String, dynamic>>>{};
+    for (final q in queued) {
+      (bySid[q.sessionId] ??= []).add({
+        'text': q.text,
+        'files': [
+          for (final a in q.files) {'name': a.name, 'isImage': a.isImage, 'ref': a.ref, 'path': a.path},
+        ],
+      });
+    }
+    try {
+      for (final s in _persistedQueueSids.toList()) {
+        if (!bySid.containsKey(s)) await _queueStore.delete(key: _queueKey(s));
+      }
+      for (final e in bySid.entries) {
+        await _queueStore.write(key: _queueKey(e.key), value: jsonEncode(e.value));
+      }
+      _persistedQueueSids
+        ..clear()
+        ..addAll(bySid.keys);
+    } catch (e) {
+      AppLog.i.write('queue.save', e);
+    }
+  }
+
+  /// Restores queued turns saved for [sessionId] (after a restart).
+  Future<void> _loadQueue(String sessionId) async {
+    if (queued.any((q) => q.sessionId == sessionId)) return;
+    try {
+      final raw = await _queueStore.read(key: _queueKey(sessionId));
+      if (raw == null || raw.isEmpty) return;
+      final arr = jsonDecode(raw);
+      if (arr is! List) return;
+      final restored = <QueuedTurn>[];
+      for (final e in arr) {
+        if (e is! Map) continue;
+        final text = (e['text'] ?? '').toString();
+        final files = <Attachment>[];
+        final fl = e['files'];
+        if (fl is List) {
+          for (final f in fl) {
+            if (f is! Map) continue;
+            final a = Attachment((f['name'] ?? '').toString(), f['isImage'] == true,
+                ref: (f['ref'] ?? '').toString(), path: (f['path'] ?? '').toString(), sessionId: sessionId)
+              ..uploading = false;
+            files.add(a);
+          }
+        }
+        if (text.isEmpty && files.isEmpty) continue;
+        restored.add(QueuedTurn(sessionId, text, files));
+      }
+      if (restored.isEmpty) return;
+      queued.addAll(restored);
+      _persistedQueueSids.add(sessionId);
+      notifyListeners();
+    } catch (e) {
+      AppLog.i.write('queue.load', e);
+    }
   }
 
   /// Steer is text-only on the gateway. Explicit paths and reading instructions
@@ -1191,6 +1298,7 @@ class HermesStore extends ChangeNotifier {
       if (accepted) {
         queued.remove(next);
         _cancelQueueRetry();
+        unawaited(_saveQueue());
       } else if (queued.contains(next)) {
         _scheduleQueueRetry();
       }

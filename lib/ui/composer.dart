@@ -1008,3 +1008,36 @@ class _AddCustomModelDialogState extends State<_AddCustomModelDialog> {
     );
   }
 }
+
+
+/// Persistent bar for a refused send/steer: stays above the composer until it
+/// succeeds or is dismissed, so the failure does not flash past as a toast.
+class SendFailureCard extends StatelessWidget {
+  const SendFailureCard({super.key, required this.store});
+  final HermesStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = store.failure;
+    if (f == null) return const SizedBox.shrink();
+    return DGlass(
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+      radius: 18,
+      tint: G.panelTint,
+      pad: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      child: Row(children: [
+        ic(tb.AlertTriangle.new, size: 16, color: D.danger),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(f.steer ? '指引未发送' : '发送失败', style: txt(12.5, weight: FontWeight.w600, color: D.danger)),
+            const SizedBox(height: 2),
+            Text(f.message, maxLines: 2, overflow: TextOverflow.ellipsis, textDirection: dDirOf(f.message), style: txt(11.5, color: D.muted)),
+          ]),
+        ),
+        DBtn(label: '重试', dense: true, kind: DBtnKind.outline, onPressed: () => unawaited(store.retryFailure())),
+        DIconBtn(icon: tb.X.new, size: 30, tooltip: '关闭', onPressed: store.dismissFailure),
+      ]),
+    );
+  }
+}

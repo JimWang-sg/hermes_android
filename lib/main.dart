@@ -581,6 +581,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       show: store.pending != null,
                       child: store.pending == null ? const SizedBox.shrink() : RequestCard(store: store),
                     ),
+                    DReveal(
+                      show: store.failure != null,
+                      child: store.failure == null ? const SizedBox.shrink() : SendFailureCard(store: store),
+                    ),
                     // Opening or closing a session materializes the composer
                     // instead of popping it in.
                     AnimatedSwitcher(

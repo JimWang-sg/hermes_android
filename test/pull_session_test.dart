@@ -113,6 +113,9 @@ void main() {
 
     expect(accepted, isFalse);
     expect(store.pendingPull, isNull);
-    expect(store.toast, contains('无法发送'));
+    // The refusal stays as a retryable bar above the composer, not a toast.
+    expect(store.failure, isNotNull);
+    expect(store.failure!.message, contains('concurrent session limit'));
+    expect(store.failure!.steer, isFalse);
   });
 }
