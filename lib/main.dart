@@ -36,6 +36,7 @@ part 'ui/composer.dart';
 part 'ui/media.dart';
 part 'ui/connections.dart';
 part 'ui/resources.dart';
+part 'chat_search.dart';
 
 // Hermes Desktop tokens (apps/desktop/src/styles.css), resolved from [D] at
 // build time so they follow the light/dark switch.
@@ -609,6 +610,10 @@ class LinkBanner extends StatelessWidget {
 
 TextDirection _dirOf(String s) => dDirOf(s);
 
+/// Bumped when the reader asks for in-session search (top bar button or the
+/// session menu); [ChatView] listens and opens its find bar.
+final ValueNotifier<int> findInSessionTick = ValueNotifier<int>(0);
+
 class TopBar extends StatelessWidget {
   const TopBar({super.key, required this.store, required this.onMenu});
   final HermesStore store;
@@ -664,6 +669,12 @@ class TopBar extends StatelessWidget {
           ]),
         ),
         if (store.sid != null) ...[
+          _BarBtn(
+            icon: tb.Search.new,
+            tooltip: '搜索会话',
+            onPressed: () => findInSessionTick.value++,
+          ),
+          const SizedBox(width: 2),
           _BarBtn(
             icon: tb.Folder.new,
             tooltip: '资源',
@@ -743,6 +754,7 @@ Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
 Future<void> showSessionMenu(BuildContext context, HermesStore store) async {
   final pick = await showDSheet<String>(context, (c) => _SessionMenuPanel());
   if (pick == null || !context.mounted) return;
+  if (pick == 'find') findInSessionTick.value++;
   if (pick == 'rename') await renameSessionFlow(context, store);
   if (pick == 'close') await closeSessionFlow(context, store);
 }
@@ -790,6 +802,7 @@ class _SessionMenuPanel extends StatelessWidget {
                 decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
               ),
             ),
+            row(tb.Search.new, '搜索会话内容', 'find', D.fg),
             row(tb.Pencil.new, '修改会话标题', 'rename', D.fg),
             row(tb.CircleX.new, '关闭此会话', 'close', D.danger),
           ]),
@@ -1039,17 +1052,155 @@ class _ChatViewState extends State<ChatView> {
   bool _showJump = false; // floated "back to bottom" button, shown when scrolled up
   String? _sid;
 
+  // In-session search.
+  bool _findOpen = false;
+  String _findQuery = '';
+  final _findCtrl = TextEditingController();
+  final _findFocus = FocusNode();
+  List<ChatItem> _hits = const [];
+  int _hitPos = -1;
+  ChatItem? _lit; // the hit currently located, drawn with an accent frame
+  final Map<ChatItem, GlobalKey> _itemKeys = {};
+
   @override
   void initState() {
     super.initState();
     _sc.addListener(_onScroll);
+    findInSessionTick.addListener(_onFindRequest);
   }
 
   @override
   void dispose() {
+    findInSessionTick.removeListener(_onFindRequest);
     _sc.removeListener(_onScroll);
     _sc.dispose();
+    _findCtrl.dispose();
+    _findFocus.dispose();
     super.dispose();
+  }
+
+  void _onFindRequest() {
+    if (!mounted || widget.store.sid == null) return;
+    setState(() {
+      _findOpen = true;
+      _findQuery = '';
+      _hits = const [];
+      _hitPos = -1;
+      _lit = null;
+    });
+    _findCtrl.clear();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _findFocus.requestFocus();
+    });
+  }
+
+  void _closeFind() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _findOpen = false;
+      _findQuery = '';
+      _hits = const [];
+      _hitPos = -1;
+      _lit = null;
+    });
+    _findCtrl.clear();
+  }
+
+  void _onFindChanged(String q) {
+    final hits = chatSearchHits(widget.store.items, q);
+    setState(() {
+      _findQuery = q;
+      _hits = hits;
+      _hitPos = hits.isEmpty ? -1 : 0;
+      _lit = hits.isEmpty ? null : hits.first;
+    });
+    if (hits.isNotEmpty) unawaited(_jumpToItem(hits.first));
+  }
+
+  void _stepHit(int delta) {
+    if (_hits.isEmpty) return;
+    final n = _hits.length;
+    final next = ((_hitPos < 0 ? 0 : _hitPos) + delta + n) % n;
+    setState(() {
+      _hitPos = next;
+      _lit = _hits[next];
+    });
+    unawaited(_jumpToItem(_hits[next]));
+  }
+
+  GlobalKey _itemKey(ChatItem it) => _itemKeys.putIfAbsent(it, () => GlobalKey());
+
+  /// Scrolls [target] into view. The list is lazy, so the target may not be
+  /// built yet: estimate its offset by index, then calibrate against the rows
+  /// that are actually laid out and retry until it is on screen.
+  Future<void> _jumpToItem(ChatItem target) async {
+    if (!_sc.hasClients) return;
+    final rows = layoutChatRows(widget.store.items);
+    final idx = rows.indexWhere((r) => r is ItemRow && identical(r.item, target));
+    if (idx < 0) return;
+    _stick = false;
+    var est = _sc.position.maxScrollExtent * (idx / rows.length);
+    for (var pass = 0; pass < 10; pass++) {
+      if (!mounted || !_sc.hasClients) return;
+      _sc.jumpTo(est.clamp(0.0, _sc.position.maxScrollExtent));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_sc.hasClients) return;
+      final ctx = _itemKeys[target]?.currentContext;
+      if (ctx != null) {
+        await Scrollable.ensureVisible(ctx, alignment: 0.22,
+            duration: const Duration(milliseconds: 180), curve: D.ease);
+        return;
+      }
+      int? loI, hiI;
+      double? loY, hiY;
+      for (var i = 0; i < rows.length; i++) {
+        final r = rows[i];
+        if (r is! ItemRow) continue;
+        final c = _itemKeys[r.item]?.currentContext;
+        if (c == null) continue;
+        final box = c.findRenderObject();
+        if (box is! RenderBox || !box.attached) continue;
+        final y = box.localToGlobal(Offset.zero).dy;
+        if (loI == null) {
+          loI = i;
+          loY = y;
+        }
+        hiI = i;
+        hiY = y;
+      }
+      final max = _sc.position.maxScrollExtent;
+      if (loI == null || hiI == null || hiI == loI || (hiY! - loY!).abs() < 1) {
+        // Nothing useful to calibrate against: nudge a viewport in the right
+        // direction and try again.
+        est = (est + (idx >= (loI ?? 0) ? 700 : -700)).clamp(0.0, max);
+        continue;
+      }
+      final perRow = (hiY - loY) / (hiI - loI);
+      if (perRow < 4) {
+        est = (est + 700).clamp(0.0, max);
+        continue;
+      }
+      final delta = loY + (idx - loI) * perRow - 140.0;
+      est = (_sc.position.pixels + delta).clamp(0.0, max);
+    }
+  }
+
+  Widget _litWrap(ChatItem it, Widget child) {
+    if (!identical(it, _lit)) return child;
+    return Stack(children: [
+      child,
+      Positioned.fill(
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: D.accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(D.rMd),
+              border: Border.all(color: D.accent.withValues(alpha: 0.55)),
+            ),
+          ),
+        ),
+      ),
+    ]);
   }
 
   void _onScroll() {
@@ -1096,6 +1247,16 @@ class _ChatViewState extends State<ChatView> {
       if (_sid != widget.store.sid) {
         _sid = widget.store.sid;
         _stick = true;
+        _itemKeys.clear();
+        if (_findOpen || _hits.isNotEmpty) {
+          _findOpen = false;
+          _findQuery = '';
+          _hits = const [];
+          _hitPos = -1;
+          _lit = null;
+          _findCtrl.clear();
+          setState(() {});
+        }
         _sc.jumpTo(_sc.position.maxScrollExtent);
         return;
       }
@@ -1206,11 +1367,17 @@ class _ChatViewState extends State<ChatView> {
             child: RepaintBoundary(
               child: Padding(
                 padding: EdgeInsets.only(top: gap),
-                child: MessageTile(
-                  item: it,
-                  onRegenerate: canRegen && identical(it, regenItem)
-                      ? () => unawaited(store.send(regenPrompt))
-                      : null,
+                child: KeyedSubtree(
+                  key: _itemKey(it),
+                  child: _litWrap(
+                    it,
+                    MessageTile(
+                      item: it,
+                      onRegenerate: canRegen && identical(it, regenItem)
+                          ? () => unawaited(store.send(regenPrompt))
+                          : null,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1251,6 +1418,20 @@ class _ChatViewState extends State<ChatView> {
           ),
         ),
       ),
+      if (_findOpen)
+        ChatFindBar(
+          controller: _findCtrl,
+          focusNode: _findFocus,
+          query: _findQuery,
+          count: _hits.length,
+          pos: _hitPos + 1,
+          snippet: _hits.isEmpty ? '' : chatSnippet(_hits[_hitPos < 0 ? 0 : _hitPos].text, _findQuery),
+          onChanged: _onFindChanged,
+          onPrev: () => _stepHit(-1),
+          onNext: () => _stepHit(1),
+          onClose: _closeFind,
+          top: insets.top,
+        ),
     ]);
   }
 }
