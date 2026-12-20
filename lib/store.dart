@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'api.dart';
 import 'bots.dart';
 import 'background.dart';
+import 'chat_links.dart';
 import 'design.dart';
 import 'log.dart';
 import 'notify.dart';
@@ -36,6 +37,11 @@ class ChatItem {
   /// Seconds a live thinking block ran; null for history, where the server
   /// does not report it.
   int? seconds;
+
+  /// Wall-clock time (epoch seconds) when known: live items get it at creation
+  /// and history rows carry it when the server sends one. Drives the time
+  /// separators in the transcript; null means "unknown", never "now".
+  double? ts;
 }
 
 /// A send refused because another device holds the session (``SESSION_NOT_OWNED``):
@@ -845,7 +851,9 @@ class HermesStore extends ChangeNotifier {
       if (files.any((a) => a.isImage)) _imageHint,
       if (steer && files.any((a) => !a.isImage)) _fileHint,
     ].where((s) => s.isNotEmpty).join('\n\n');
-    final item = ChatItem.user(text)..files = files.map((a) => a.path).toList();
+    final item = ChatItem.user(text)
+      ..files = files.map((a) => a.path).toList()
+      ..ts = _nowTs();
     items.add(item);
     if (!steer) {
       running = true;
@@ -1802,7 +1810,7 @@ class HermesStore extends ChangeNotifier {
       case 'message.start':
         running = true;
         statusText = '思考中...';
-        items.add(ChatItem.assistant(''));
+        items.add(ChatItem.assistant('')..ts = _nowTs());
       case 'thinking.delta':
         // Spinner rewrites ("(◔_◔) ruminating...") and provider-wait notices,
         // not reasoning: status line only (desktop does the same). Treating
@@ -1842,7 +1850,7 @@ class HermesStore extends ChangeNotifier {
         final t = '${payload['text'] ?? ''}';
         final target = _streamTarget();
         if (target == null) {
-          items.add(ChatItem.assistant(t));
+          items.add(ChatItem.assistant(t)..ts = _nowTs());
         } else {
           target.text += t;
         }
@@ -1857,7 +1865,7 @@ class HermesStore extends ChangeNotifier {
           if (text.isNotEmpty) target.text = text;
           if (target.text.trim().isEmpty) items.removeLast();
         } else if (text.isNotEmpty) {
-          items.add(ChatItem.assistant(text));
+          items.add(ChatItem.assistant(text)..ts = _nowTs());
         }
         _debounceSessions();
         if (queued.isEmpty) {
@@ -2018,6 +2026,28 @@ class _SessionView {
   int? execGen;
 }
 
+/// Epoch seconds "now" for a freshly created transcript item.
+double _nowTs() => DateTime.now().millisecondsSinceEpoch / 1000.0;
+
+/// Timestamp of a server message row, in epoch seconds. Accepts epoch
+/// seconds, epoch milliseconds and ISO-8601 strings; null when absent.
+double? _rowTs(Map m) {
+  for (final k in const ['ts', 'timestamp', 'created_at', 'time']) {
+    final v = m[k];
+    if (v is num) {
+      final d = v.toDouble();
+      return d > 1e11 ? d / 1000.0 : d;
+    }
+    if (v is String && v.trim().isNotEmpty) {
+      final n = double.tryParse(v);
+      if (n != null) return n > 1e11 ? n / 1000.0 : n;
+      final dt = DateTime.tryParse(v);
+      if (dt != null) return dt.millisecondsSinceEpoch / 1000.0;
+    }
+  }
+  return null;
+}
+
 /// Chat items from `session.resume`'s server-projected `messages`.
 List<ChatItem> chatItemsFromResume(List? msgs) {
   final out = <ChatItem>[];
@@ -2025,10 +2055,12 @@ List<ChatItem> chatItemsFromResume(List? msgs) {
     final role = m['role'];
     if (role == 'user') {
       final (body, files) = splitAttachments('${m['text'] ?? ''}');
-      out.add(ChatItem.user(body)..files = files);
+      out.add(ChatItem.user(body)
+        ..files = files
+        ..ts = _rowTs(m));
     } else if (role == 'assistant') {
       final t = '${m['text'] ?? ''}';
-      if (t.trim().isNotEmpty) out.add(ChatItem.assistant(t));
+      if (t.trim().isNotEmpty) out.add(ChatItem.assistant(t)..ts = _rowTs(m));
     } else if (role == 'tool') {
       out.add(ChatItem.tool('${m['name']}', detail: '${m['context'] ?? ''}'));
     }
@@ -2113,13 +2145,15 @@ List<ChatItem> chatItemsFromRest(List<Map<String, dynamic>> rows) {
       if (kind == 'process_complete' || kind == 'async_delegation_complete') {
         final meta = m['display_metadata'];
         final shown = meta is Map ? '${meta['display_text'] ?? ''}'.split('\n').first.trim() : '';
-        if (shown.isNotEmpty) out.add(ChatItem.notice(shown));
+        if (shown.isNotEmpty) out.add(ChatItem.notice(shown)..ts = _rowTs(m));
         continue;
       }
       if (text.trimLeft().startsWith('[System:') || text.trimLeft().startsWith('[System note:')) continue;
       final shown = kind == 'steer' ? _steerText(text) : (_skillInvocation(text) ?? text);
       final (body, files) = splitAttachments(shown);
-      out.add(ChatItem.user(body)..files = files);
+      out.add(ChatItem.user(body)
+        ..files = files
+        ..ts = _rowTs(m));
     } else if (role == 'assistant') {
       for (final tc in (m['tool_calls'] as List? ?? const [])) {
         if (tc is! Map) continue;
@@ -2134,10 +2168,10 @@ List<ChatItem> chatItemsFromRest(List<Map<String, dynamic>> rows) {
         calls[id] = ('${fn['name'] ?? 'tool'}', args);
       }
       if (kind == 'failed_turn') {
-        if (text.trim().isNotEmpty) out.add(ChatItem.notice(text.trim()));
+        if (text.trim().isNotEmpty) out.add(ChatItem.notice(text.trim())..ts = _rowTs(m));
         continue;
       }
-      if (text.trim().isNotEmpty) out.add(ChatItem.assistant(text));
+      if (text.trim().isNotEmpty) out.add(ChatItem.assistant(text)..ts = _rowTs(m));
     } else if (role == 'tool') {
       final call = calls['${m['tool_call_id'] ?? ''}'];
       final name = call?.$1 ?? '${m['tool_name'] ?? 'tool'}';
@@ -2162,4 +2196,122 @@ void appendInflight(List<ChatItem> items, Object? inflight) {
   }
   final assistant = '${inflight['assistant'] ?? ''}';
   if (assistant.trim().isNotEmpty) items.add(ChatItem.assistant(assistant));
+}
+
+
+/// One rendered row of the transcript.
+sealed class ChatRow {
+  const ChatRow();
+}
+
+/// A single message / step.
+class ItemRow extends ChatRow {
+  const ItemRow(this.item);
+  final ChatItem item;
+}
+
+/// A collapsed run of consecutive tool/thinking steps ("已处理 N 个操作").
+class StepGroupRow extends ChatRow {
+  const StepGroupRow(this.steps);
+  final List<ChatItem> steps;
+  bool get allDone => steps.every((s) => s.done);
+  /// Total reported seconds across the steps (0 when the server sent none).
+  double get seconds => steps.fold(0.0, (a, s) => a + (s.duration ?? (s.seconds?.toDouble() ?? 0)));
+}
+
+/// A centered time separator between turns.
+class TimeRow extends ChatRow {
+  const TimeRow(this.ts);
+  final DateTime ts;
+}
+
+/// Minutes of silence before a new time separator is inserted.
+const chatTimeGap = 10 * 60.0;
+
+bool _isStep(ChatItem it) => it.kind == 'tool' || it.kind == 'thinking';
+
+/// Turns the flat item list into display rows: runs of two or more
+/// consecutive steps fold into a [StepGroupRow], and user/assistant/notice
+/// turns get a [TimeRow] in front when their timestamp is known and at least
+/// [chatTimeGap] seconds have passed since the previous known timestamp.
+List<ChatRow> layoutChatRows(List<ChatItem> items) {
+  final out = <ChatRow>[];
+  double? last;
+  var i = 0;
+  while (i < items.length) {
+    final it = items[i];
+    if (_isStep(it)) {
+      var j = i;
+      while (j < items.length && _isStep(items[j])) {
+        j++;
+      }
+      final run = items.sublist(i, j);
+      out.add(run.length >= 2 ? StepGroupRow(run) : ItemRow(run.first));
+      i = j;
+      continue;
+    }
+    final ts = it.ts;
+    if (ts != null && (last == null || ts - last >= chatTimeGap)) {
+      out.add(TimeRow(DateTime.fromMillisecondsSinceEpoch((ts * 1000).round())));
+    }
+    if (ts != null) last = ts;
+    out.add(ItemRow(it));
+    i++;
+  }
+  return out;
+}
+
+/// A file, image or link produced or attached in this session.
+class SessionArtifact {
+  const SessionArtifact(this.path, this.kind);
+  final String path;
+  final String kind; // image | file | link
+  String get name {
+    final clean = path.split('?').first;
+    final base = clean.split('/').where((s) => s.isNotEmpty).lastOrNull ?? clean;
+    try {
+      return Uri.decodeComponent(base);
+    } catch (e) {
+      AppLog.i.write('artifact.name', e);
+      return base;
+    }
+  }
+}
+
+const _imgExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.heic'];
+String _artKind(String p) {
+  final low = p.split('?').first.toLowerCase();
+  if (low.startsWith('http://') || low.startsWith('https://')) return 'link';
+  if (_imgExt.any(low.endsWith)) return 'image';
+  return 'file';
+}
+
+/// Everything worth re-opening from this session, in first-seen order:
+/// user attachments, images the reply embeds, and APK/download links the
+/// agent posted. Deduplicated.
+List<SessionArtifact> collectArtifacts(List<ChatItem> items) {
+  final seen = <String>{};
+  final out = <SessionArtifact>[];
+  void add(String p) {
+    final v = p.trim();
+    if (v.isEmpty || !seen.add(v)) return;
+    out.add(SessionArtifact(v, _artKind(v)));
+  }
+
+  for (final it in items) {
+    if (it.kind == 'user') {
+      for (final f in it.files) {
+        add(f);
+      }
+    } else if (it.kind == 'assistant') {
+      final (body, media) = splitMedia(it.text);
+      for (final m in media) {
+        add(m);
+      }
+      for (final u in apkAttachmentUrls(body)) {
+        add(u.toString());
+      }
+    }
+  }
+  return out;
 }

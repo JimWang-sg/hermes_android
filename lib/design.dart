@@ -1509,9 +1509,19 @@ String dSeconds(num s) {
 }
 
 /// Quiet row of icon actions under an assistant reply (copy, and more later).
+/// One reply-level action: icon, accessible label, tap handler, and whether
+/// it is currently selected (e.g. a tapped "赞").
+class DAction {
+  const DAction(this.icon, this.label, this.onTap, {this.active = false});
+  final IconCtor icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+}
+
 class DActionRow extends StatelessWidget {
   const DActionRow({super.key, required this.actions, this.textDirection});
-  final List<(IconCtor, String, VoidCallback)> actions;
+  final List<DAction> actions;
   /// Follows the reply it belongs to, so the actions sit under the text's
   /// starting edge (left for an English answer, right for Arabic).
   final TextDirection? textDirection;
@@ -1521,16 +1531,20 @@ class DActionRow extends StatelessWidget {
     final row = Transform.translate(
       offset: const Offset(0, -6),
       child: Row(children: [
-        for (final (icon, label, onTap) in actions)
+        for (final a in actions)
           Tooltip(
-            message: label,
+            message: a.label,
             child: dGlassTap(
-              onTap: onTap,
-              label: label,
+              onTap: a.onTap,
+              label: a.label,
               width: 40,
               height: 40,
               clip: const CircleBorder(),
-              child: SizedBox(width: 40, height: 40, child: Center(child: ic(icon, size: 16, color: D.faint))),
+              child: SizedBox(
+                width: 40,
+                height: 40,
+                child: Center(child: ic(a.icon, size: 16, color: a.active ? D.accent : D.faint)),
+              ),
             ),
           ),
       ]),
@@ -1538,6 +1552,23 @@ class DActionRow extends StatelessWidget {
     return textDirection == null ? row : Directionality(textDirection: textDirection!, child: row);
   }
 }
+
+/// Standard bottom sheet chrome: transparent barrier, rounded glass panel,
+/// keyboard-aware. Callers pass the panel itself (see [DGlass]).
+Future<T?> showDSheet<T>(BuildContext context, WidgetBuilder builder) => showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withValues(alpha: 0.42),
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 300),
+        reverseDuration: Duration(milliseconds: 180),
+        curve: Cubic(0.2, 1.1, 0.3, 1),
+        reverseCurve: D.easeIn,
+      ),
+      builder: builder,
+    );
 
 /// Short model name for chips and rows: drops the vendor prefix and a trailing
 /// date stamp. The full identifier stays visible in the picker's second line.

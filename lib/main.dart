@@ -560,11 +560,13 @@ class TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = store.sid == null ? 'Hermes' : (store.title.isEmpty ? '新建会话' : store.title);
+    final link = store.gw.state;
+    final sub = topBarSubtitle(link, hostOf(store.gw.api.baseUrl));
     return DGlass(
       margin: const EdgeInsets.fromLTRB(8, 6, 8, 2),
       pad: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       radius: 26,
-            child: Row(children: [
+      child: Row(children: [
         _BarBtn(icon: tb.Menu2.new, tooltip: '会话', onPressed: onMenu),
         const SizedBox(width: 4),
         Expanded(
@@ -574,43 +576,39 @@ class TopBar extends StatelessWidget {
               textDirection: _dirOf(title),
               style: txt(15.5, weight: FontWeight.w600, height: 1.3),
             ),
-            // A bot chat shows whether its bot is running a turn right now.
+            // A bot chat shows whether its bot is running a turn right now;
+            // any other session shows where it runs and whether it is online.
             if (store.sid != null && store.currentBot != null)
-              BotStatus(key: const ValueKey('bot-header-status'), working: store.botWorking(store.currentBot!)),
+              BotStatus(key: const ValueKey('bot-header-status'), working: store.botWorking(store.currentBot!))
+            else if (store.sid != null)
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(color: linkColor(link), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: dDirOf(sub),
+                      style: txt(11, color: D.muted, height: 1.25)),
+                ),
+              ]),
           ]),
         ),
         if (store.sid != null) ...[
           _BarBtn(
-            icon: tb.Pencil.new,
-            tooltip: '修改会话标题',
-            tone: _BarTone.accent,
-            onPressed: () async {
-              final id = store.storedId;
-              if (id == null) return;
-              await showDDialog<bool>(
-                  context,
-                  (c) => _RenameSessionDialog(
-                        initial: store.title,
-                        onRename: (t) => store.renameSession(id, t),
-                      ));
-            },
+            icon: tb.Folder.new,
+            tooltip: '本会话产物',
+            onPressed: () => unawaited(showArtifactsSheet(context, store)),
           ),
           const SizedBox(width: 2),
           _BarBtn(
-            icon: tb.CircleX.new,
-            tooltip: '关闭此会话',
-            onPressed: () async {
-              final ok = await showDDialog<bool>(context, (c) => DDialog(
-                  title: '关闭此会话',
-                  kind: DNoticeKind.warning,
-                  body: '手机将退出该会话，对话已保存，可随时重新打开；正在运行的后台任务不受影响。',
-                  actions: [
-                    DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
-                    DBtn(label: '关闭', icon: tb.CircleX.new, kind: DBtnKind.danger, haptic: Hx.heavy, onPressed: () => Navigator.of(c).pop(true)),
-                  ],
-                ));
-              if (ok == true) unawaited(store.closeSession());
-            },
+            icon: tb.Dots.new,
+            tooltip: '更多',
+            onPressed: () => unawaited(showSessionMenu(context, store)),
           ),
         ],
       ]),
@@ -618,16 +616,282 @@ class TopBar extends StatelessWidget {
   }
 }
 
-enum _BarTone { plain, accent }
+/// Host (and non-default port) of a gateway URL, for the header subtitle.
+String hostOf(String baseUrl) {
+  final u = Uri.tryParse(baseUrl.trim());
+  if (u == null || u.host.isEmpty) return baseUrl.trim();
+  return u.hasPort ? '${u.host}:${u.port}' : u.host;
+}
+
+/// Header subtitle: "在线 · host", "重连中 · host", "未连接 · host".
+String topBarSubtitle(LinkState st, String host) {
+  final label = switch (st) {
+    LinkState.connected => '在线',
+    LinkState.connecting => '重连中',
+    LinkState.offline => '未连接',
+  };
+  return host.isEmpty ? label : '$label · $host';
+}
+
+Color linkColor(LinkState st) => switch (st) {
+      LinkState.connected => D.ok,
+      LinkState.connecting => D.info,
+      LinkState.offline => D.danger,
+    };
+
+/// Rename flow shared by the "更多" menu.
+Future<void> renameSessionFlow(BuildContext context, HermesStore store) async {
+  final id = store.storedId;
+  if (id == null) return;
+  await showDDialog<bool>(
+      context,
+      (c) => _RenameSessionDialog(
+            initial: store.title,
+            onRename: (t) => store.renameSession(id, t),
+          ));
+}
+
+/// Close-session flow shared by the "更多" menu.
+Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
+  final ok = await showDDialog<bool>(
+      context,
+      (c) => DDialog(
+          title: '关闭此会话',
+          kind: DNoticeKind.warning,
+          body: '手机将退出该会话，对话已保存，可随时重新打开；正在运行的后台任务不受影响。',
+          actions: [
+            DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(c).pop(false)),
+            DBtn(
+                label: '关闭',
+                icon: tb.CircleX.new,
+                kind: DBtnKind.danger,
+                haptic: Hx.heavy,
+                onPressed: () => Navigator.of(c).pop(true)),
+          ]));
+  if (ok == true) unawaited(store.closeSession());
+}
+
+/// "更多" menu: rename + close, in one sheet instead of two header buttons.
+Future<void> showSessionMenu(BuildContext context, HermesStore store) async {
+  final pick = await showDSheet<String>(context, (c) => _SessionMenuPanel());
+  if (pick == null || !context.mounted) return;
+  if (pick == 'rename') await renameSessionFlow(context, store);
+  if (pick == 'close') await closeSessionFlow(context, store);
+}
+
+class _SessionMenuPanel extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    Widget row(IconCtor icon, String label, String value, Color tone) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(D.rMd),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(D.rMd),
+              onTap: () {
+                H.fire(Hx.select);
+                Navigator.of(context).pop(value);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                child: Row(children: [
+                  ic(icon, size: 18, color: tone),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(label, textDirection: dDirOf(label), style: txt(15, color: tone, weight: FontWeight.w500))),
+                ]),
+              ),
+            ),
+          ),
+        );
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
+              ),
+            ),
+            row(tb.Pencil.new, '修改会话标题', 'rename', D.fg),
+            row(tb.CircleX.new, '关闭此会话', 'close', D.danger),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sheet listing what this session produced: attachments, images in replies,
+/// download links. Tapping a link opens it; tapping a file previews it.
+Future<void> showArtifactsSheet(BuildContext context, HermesStore store) async {
+  final arts = collectArtifacts(store.items);
+  final picked = await showDSheet<SessionArtifact>(context, (c) => _ArtifactsPanel(artifacts: arts));
+  if (picked == null || !context.mounted) return;
+  if (picked.kind == 'link') {
+    await openChatLink(context, picked.path);
+    return;
+  }
+  await showDDialog<void>(
+      context,
+      (c) => Dialog(
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: DGlass(
+                radius: 28,
+                panel: true,
+                tint: G.panelTint,
+                pad: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text(picked.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textDirection: dDirOf(picked.name),
+                          style: txt(16, weight: FontWeight.w700)),
+                    ),
+                    DIconBtn(icon: tb.X.new, size: 36, tooltip: '关闭', onPressed: () => Navigator.of(c).pop()),
+                  ]),
+                  const SizedBox(height: 10),
+                  Flexible(child: SingleChildScrollView(child: MediaCard(path: picked.path))),
+                ]),
+              ),
+            ),
+          ));
+}
+
+class _ArtifactsPanel extends StatelessWidget {
+  const _ArtifactsPanel({required this.artifacts});
+  final List<SessionArtifact> artifacts;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: DGlass(
+          height: h * 0.62,
+          radius: 30,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(children: [
+                ic(tb.Folder.new, size: 18, color: D.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('本会话产物',
+                      textDirection: TextDirection.ltr, style: txt(17, weight: FontWeight.w700)),
+                ),
+                if (artifacts.isNotEmpty)
+                  Text('${artifacts.length}', textDirection: TextDirection.ltr, style: txt(12.5, color: D.muted)),
+              ]),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: artifacts.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text('还没有产物。回复里的图片、附件和下载链接会出现在这里。',
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.center,
+                            style: txt(13, color: D.muted, height: 1.6)),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: artifacts.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      itemBuilder: (c, i) {
+                        final a = artifacts[i];
+                        final icon = switch (a.kind) {
+                          'image' => tb.Photo.new,
+                          'link' => tb.Link.new,
+                          _ => tb.File.new,
+                        };
+                        return Material(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(D.rMd),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(D.rMd),
+                            onTap: () {
+                              H.fire(Hx.light);
+                              Navigator.of(c).pop(a);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                              child: Row(children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: D.surfaceTop.withValues(alpha: 0.5),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Center(child: ic(icon, size: 17, color: D.accent)),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                    Text(a.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textDirection: dDirOf(a.name),
+                                        style: txt(14, weight: FontWeight.w600)),
+                                    Text(a.path,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textDirection: TextDirection.ltr,
+                                        style: txt(11, color: D.muted)),
+                                  ]),
+                                ),
+                                ic(tb.ChevronRight.new, size: 16, color: D.faint),
+                              ]),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 /// 38px rounded-square header button: a soft plate keeps the two actions
 /// visible against busy transcript content without a heavy disc.
 class _BarBtn extends StatelessWidget {
-  const _BarBtn({required this.icon, required this.tooltip, required this.onPressed, this.tone = _BarTone.plain});
+  const _BarBtn({required this.icon, required this.tooltip, required this.onPressed});
   final IconCtor icon;
   final String tooltip;
   final VoidCallback onPressed;
-  final _BarTone tone;
   @override
   Widget build(BuildContext context) => Tooltip(
         message: tooltip,
@@ -645,15 +909,11 @@ class _BarBtn extends StatelessWidget {
                 width: 32,
                 height: 32,
                 decoration: BoxDecoration(
-                  color: tone == _BarTone.accent
-                      ? D.accent.withValues(alpha: 0.14)
-                      : D.surfaceTop.withValues(alpha: 0.55),
+                  color: D.surfaceTop.withValues(alpha: 0.55),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Center(
-                    child: ic(icon,
-                        size: 18,
-                        color: tone == _BarTone.accent ? D.accent : D.muted)),
+                    child: ic(icon, size: 18, color: D.muted)),
               ),
             ),
           ),
@@ -708,6 +968,7 @@ class ChatView extends StatefulWidget {
 class _ChatViewState extends State<ChatView> {
   final _sc = ScrollController();
   bool _stick = true; // follow the tail while the turn streams
+  bool _showJump = false; // floated "back to bottom" button, shown when scrolled up
   String? _sid;
 
   @override
@@ -727,6 +988,38 @@ class _ChatViewState extends State<ChatView> {
     if (!_sc.hasClients) return;
     final p = _sc.position;
     _stick = p.pixels >= p.maxScrollExtent - 80;
+    final away = p.maxScrollExtent - p.pixels > 320;
+    if (away != _showJump) setState(() => _showJump = away);
+  }
+
+  void _jumpToBottom() {
+    if (!_sc.hasClients) return;
+    _stick = true;
+    _sc.animateTo(_sc.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 260), curve: D.ease);
+  }
+
+  /// The reply that can be regenerated: the first finished assistant message
+  /// after the last user prompt, plus that prompt's text. Nothing while a
+  /// turn is running or when the last prompt is still unanswered.
+  (ChatItem?, String?) _regenContext(List<ChatRow> rows) {
+    var ui = -1;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final r = rows[i];
+      if (r is ItemRow && r.item.kind == 'user') {
+        ui = i;
+        break;
+      }
+    }
+    if (ui < 0) return (null, null);
+    final user = (rows[ui] as ItemRow).item;
+    for (var i = ui + 1; i < rows.length; i++) {
+      final r = rows[i];
+      if (r is ItemRow && r.item.kind == 'assistant' && r.item.done) {
+        return (r.item, user.text.trim());
+      }
+    }
+    return (null, null);
   }
 
   void _follow() {
@@ -811,25 +1104,149 @@ class _ChatViewState extends State<ChatView> {
     // Oldest-first with a plain (non-reversed) list: when the running turn
     // appends or grows, only the tail moves — the message being read keeps its
     // offset instead of being dragged up every frame.
-    final items = store.items;
+    final rows = layoutChatRows(store.items);
     final extra = store.running ? 1 : 0;
-    return ListView.builder(
-      controller: _sc,
-      padding: EdgeInsets.fromLTRB(16, 12 + insets.top, 16, 12 + insets.bottom),
-      itemCount: items.length + extra,
-      itemBuilder: (context, i) {
-        if (extra == 1 && i == items.length) return RunningLine(store: store);
-        final it = items[i];
-        // Steps sit tight together; conversation turns get room to breathe.
-        final older = i > 0 ? items[i - 1] : null;
-        final step = it.kind == 'tool' || it.kind == 'thinking';
-        final prevStep = older != null && (older.kind == 'tool' || older.kind == 'thinking');
-        final gap = older == null ? 0.0 : (step && prevStep ? 0.0 : (it.kind == 'user' ? 18.0 : 10.0));
-        return EnterAnim(
-          key: ObjectKey(it),
-          child: RepaintBoundary(child: Padding(padding: EdgeInsets.only(top: gap), child: MessageTile(item: it))),
-        );
-      },
+    final (regenItem, regenPrompt) = _regenContext(rows);
+    final canRegen = !store.running && regenItem != null && regenPrompt != null && regenPrompt.isNotEmpty;
+    return Stack(children: [
+      ListView.builder(
+        controller: _sc,
+        padding: EdgeInsets.fromLTRB(16, 12 + insets.top, 16, 12 + insets.bottom),
+        itemCount: rows.length + extra,
+        itemBuilder: (context, i) {
+          if (extra == 1 && i == rows.length) return RunningLine(store: store);
+          final r = rows[i];
+          if (r is TimeRow) return TimeSep(ts: r.ts);
+          if (r is StepGroupRow) {
+            return EnterAnim(
+              key: ObjectKey(r.steps.first),
+              child: RepaintBoundary(
+                  child: Padding(padding: const EdgeInsets.only(top: 4), child: StepGroup(group: r))),
+            );
+          }
+          final it = (r as ItemRow).item;
+          // Steps sit tight together; conversation turns get room to breathe.
+          final older = i > 0 ? rows[i - 1] : null;
+          final step = it.kind == 'tool' || it.kind == 'thinking';
+          final prevStep = older is StepGroupRow ||
+              (older is ItemRow && (older.item.kind == 'tool' || older.item.kind == 'thinking'));
+          final gap = older == null || older is TimeRow
+              ? 0.0
+              : (step && prevStep ? 0.0 : (it.kind == 'user' ? 18.0 : 10.0));
+          return EnterAnim(
+            key: ObjectKey(it),
+            child: RepaintBoundary(
+              child: Padding(
+                padding: EdgeInsets.only(top: gap),
+                child: MessageTile(
+                  item: it,
+                  onRegenerate: canRegen && identical(it, regenItem)
+                      ? () => unawaited(store.send(regenPrompt))
+                      : null,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      // Floated "back to bottom" pill: only while the reader is scrolled away
+      // from the tail; tapping resumes following the running turn.
+      Positioned(
+        right: 14,
+        bottom: 14,
+        child: IgnorePointer(
+          ignoring: !_showJump,
+          child: AnimatedOpacity(
+            opacity: _showJump ? 1 : 0,
+            duration: D.tOut,
+            child: Tooltip(
+              message: '回到底部',
+              child: dGlassTap(
+                onTap: _jumpToBottom,
+                label: '回到底部',
+                width: 42,
+                height: 42,
+                clip: const CircleBorder(),
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: D.surfaceHi,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: D.borderSoft),
+                    boxShadow: D.soft,
+                  ),
+                  child: Center(child: ic(tb.ArrowDown.new, size: 18, color: D.fg)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
+
+/// Centered time divider between turns.
+class TimeSep extends StatelessWidget {
+  const TimeSep({super.key, required this.ts});
+  final DateTime ts;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Center(
+          child: Text(chatTimeLabel(ts, DateTime.now()),
+              textDirection: TextDirection.ltr, style: txt(11.5, color: D.faint, height: 1.2)),
+        ),
+      );
+}
+
+/// "14:05" today, "昨天 14:05" yesterday, "12月3日 14:05" otherwise.
+String chatTimeLabel(DateTime t, DateTime now) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  final hm = '${two(t.hour)}:${two(t.minute)}';
+  final diff = DateTime(now.year, now.month, now.day).difference(DateTime(t.year, t.month, t.day)).inDays;
+  if (diff == 0) return hm;
+  if (diff == 1) return '昨天 $hm';
+  return '${t.month}月${t.day}日 $hm';
+}
+
+/// A folded run of consecutive tool / thinking steps: one line that says how
+/// many steps the turn took (and how long), expanding into the rows themselves.
+class StepGroup extends StatefulWidget {
+  const StepGroup({super.key, required this.group});
+  final StepGroupRow group;
+  @override
+  State<StepGroup> createState() => _StepGroupState();
+}
+
+class _StepGroupState extends State<StepGroup> {
+  bool open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = widget.group;
+    final n = g.steps.length;
+    final live = !g.allDone;
+    final secs = g.seconds;
+    return DStepRow(
+      icon: tb.ListCheck.new,
+      tone: live ? D.accent : D.muted,
+      label: live ? '正在处理 $n 个操作' : '已处理 $n 个操作',
+      labelDirection: TextDirection.ltr,
+      open: open,
+      onTap: () => setState(() => open = !open),
+      trailing: live
+          ? DElapsed(from: g.steps.first.started)
+          : (secs > 0
+              ? Text(dSeconds(secs), textDirection: TextDirection.ltr, style: txt(11, color: D.muted))
+              : null),
+      body: Padding(
+        padding: const EdgeInsets.only(left: 2, top: 2),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final s in g.steps) Padding(padding: const EdgeInsets.only(top: 2), child: MessageTile(item: s)),
+        ]),
+      ),
     );
   }
 }
@@ -854,14 +1271,24 @@ class RunningLine extends StatelessWidget {
 }
 
 class MessageTile extends StatefulWidget {
-  const MessageTile({super.key, required this.item});
+  const MessageTile({super.key, required this.item, this.onRegenerate});
   final ChatItem item;
+
+  /// Re-asks the prompt this reply answered; only wired for the latest reply.
+  final VoidCallback? onRegenerate;
   @override
   State<MessageTile> createState() => _MessageTileState();
 }
 
 class _MessageTileState extends State<MessageTile> {
   bool open = false;
+  int _vote = 0; // 1 = up, -1 = down, 0 = none (this device only)
+
+  void _voteOn(int v) {
+    HapticFeedback.selectionClick();
+    setState(() => _vote = _vote == v ? 0 : v);
+    _snack(_vote == 1 ? '已赞' : (_vote == -1 ? '已踩' : '已取消'));
+  }
 
   void _snack(String t) => DFeedback.show(context, t);
 
@@ -961,10 +1388,15 @@ class _MessageTileState extends State<MessageTile> {
               // Text-span taps under SelectionArea are unreliable on some
               // devices, so every APK link also gets a real button here.
               for (final u in apkAttachmentUrls(body))
-                (tb.Download.new,
+                DAction(tb.Download.new,
                     u.pathSegments.isNotEmpty ? u.pathSegments.last : '下载安装包',
                     () => openChatLink(context, u.toString())),
-              (tb.Copy.new, '复制', () => _copy(body)),
+              DAction(tb.Copy.new, '复制', () => _copy(body)),
+              if (widget.onRegenerate != null) DAction(tb.Refresh.new, '重新生成', widget.onRegenerate!),
+              DAction(_vote == 1 ? tb.ThumbUpFilled.new : tb.ThumbUp.new, _vote == 1 ? '已赞' : '赞',
+                  () => _voteOn(1), active: _vote == 1),
+              DAction(_vote == -1 ? tb.ThumbDownFilled.new : tb.ThumbDown.new, _vote == -1 ? '已踩' : '踩',
+                  () => _voteOn(-1), active: _vote == -1),
             ]),
         ]);
       case 'thinking':

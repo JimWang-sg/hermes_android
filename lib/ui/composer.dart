@@ -329,7 +329,7 @@ class _ComposerState extends State<Composer> {
                     ? '转写中...'
                     : store.running
                         ? 'Hermes 正在工作:输入可指引或排队'
-                        : '输入消息,或输入 / 查看命令',
+                        : '输入消息，或按住说话',
                 hintStyle: txt(14, color: D.muted),
                 border: InputBorder.none,
                 isDense: true,
@@ -406,13 +406,27 @@ class _ComposerState extends State<Composer> {
                 child: RepaintBoundary(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: D.muted))),
               )
             else
-              DIconBtn(
-                icon: recording ? tb.PlayerStop.new : tb.Microphone.new,
-                active: recording,
-                size: 40,
-                tooltip: recording ? '停止录音' : '语音听写',
-                haptic: recording ? Hx.medium : Hx.heavy,
-                onPressed: recording ? () => stopRec() : startRec,
+              // Tap toggles dictation; press-and-hold talks like a walkie-talkie
+              // (release stops and transcribes). Long-press wins the gesture
+              // arena after ~500ms, so a quick tap still reaches DIconBtn.
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPressStart: (_) {
+                  if (this.recording || transcribing) return;
+                  H.fire(Hx.heavy);
+                  unawaited(startRec());
+                },
+                onLongPressEnd: (_) {
+                  if (this.recording) unawaited(stopRec());
+                },
+                child: DIconBtn(
+                  icon: recording ? tb.PlayerStop.new : tb.Microphone.new,
+                  active: recording,
+                  size: 40,
+                  tooltip: recording ? '停止录音' : '按住说话',
+                  haptic: recording ? Hx.medium : Hx.heavy,
+                  onPressed: recording ? () => stopRec() : startRec,
+                ),
               ),
             if (!recording) ...[
               const SizedBox(width: 4),
