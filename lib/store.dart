@@ -1366,6 +1366,12 @@ class HermesStore extends ChangeNotifier {
     }
   }
 
+  /// Retries a failed upload of an attachment already in the composer.
+  Future<void> retryUpload(Attachment a) async {
+    if (a.error == null || a.uploading) return;
+    await _upload(a);
+  }
+
   Future<void> detach(Attachment a) async {
     attachments.remove(a);
     notifyListeners();
@@ -2106,6 +2112,15 @@ class HermesStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Quotes [text] into the composer draft (keeps whatever was typed below it).
+  void quoteIntoDraft(String text) {
+    final body = text.trim();
+    if (body.isEmpty) return;
+    final quoted = body.split('\n').map((l) => '> $l').join('\n');
+    final cur = currentDraft.trimRight();
+    requestDraft(cur.isEmpty ? '$quoted\n\n' : '$quoted\n\n$cur\n');
+  }
+
   String? takeDraft() {
     final d = draftRequest;
     draftRequest = null;
@@ -2420,6 +2435,19 @@ List<ChatRow> layoutChatRows(List<ChatItem> items) {
     i++;
   }
   return out;
+}
+
+/// Cheap fingerprint of the row layout inputs (kinds + timestamps). Streaming
+/// text edits do not change it, so a memoised layout can be reused while a
+/// reply grows.
+int chatRowsSignature(List<ChatItem> items) {
+  var h = items.length;
+  for (final it in items) {
+    h = 0x1fffffff & (h * 31 + it.kind.hashCode);
+    final ts = it.ts;
+    if (ts != null) h = 0x1fffffff & (h * 31 + ts.round());
+  }
+  return h;
 }
 
 /// A file, image or link produced or attached in this session.

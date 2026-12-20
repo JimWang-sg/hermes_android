@@ -171,6 +171,52 @@ class HermesApi {
   Future<Map<String, dynamic>> fsReadText(String path) =>
       getJsonAuthed('/api/fs/read-text?path=${Uri.encodeQueryComponent(path)}');
 
+  String _fsErr(http.Response r, String what) {
+    var detail = '';
+    try {
+      final j = jsonDecode(utf8.decode(r.bodyBytes));
+      if (j is Map) detail = (j['detail'] ?? j['error'] ?? '').toString();
+    } catch (_) {}
+    if (r.statusCode == 413) return '文件超过大小限制';
+    return detail.isEmpty ? '$what（代码 ${r.statusCode}）' : '$what：$detail';
+  }
+
+  /// Rename a host file or directory in place; returns the new path.
+  Future<String> fsRename(String path, String name) async {
+    final r = await _postAuthed('/api/fs/rename', {'path': path, 'name': name});
+    if (r.statusCode != 200) throw _fsErr(r, '重命名失败');
+    return ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['path'] ?? '').toString();
+  }
+
+  /// Create a directory on the host.
+  Future<void> fsMkdir(String path) async {
+    final r = await _postAuthed('/api/files/mkdir', {'path': path});
+    if (r.statusCode != 200) throw _fsErr(r, '新建文件夹失败');
+  }
+
+  /// Delete a host file, or a directory when [recursive].
+  Future<void> fsDelete(String path, {bool recursive = false}) async {
+    Future<http.Response> del() => http
+        .delete(Uri.parse('$baseUrl/api/files'), headers: _headers, body: jsonEncode({'path': path, 'recursive': recursive}))
+        .timeout(_timeout);
+    var r = await del();
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      await login();
+      r = await del();
+    }
+    if (r.statusCode != 200) throw _fsErr(r, '删除失败');
+  }
+
+  /// Write bytes to a host path (base64 data URL, the gateway's JSON upload).
+  Future<void> fsUpload(String path, List<int> bytes, {String mime = 'application/octet-stream', bool overwrite = false}) async {
+    final r = await _postAuthed('/api/files/upload', {
+      'path': path,
+      'data_url': 'data:$mime;base64,${base64Encode(bytes)}',
+      'overwrite': overwrite,
+    });
+    if (r.statusCode != 200) throw _fsErr(r, '上传失败');
+  }
+
   /// The gateway's default working directory (`/api/fs/default-cwd`).
   Future<String> fsDefaultCwd() async =>
       ((await getJsonAuthed('/api/fs/default-cwd'))['cwd'] ?? '').toString();

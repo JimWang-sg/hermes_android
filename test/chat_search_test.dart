@@ -17,6 +17,29 @@ void main() {
     expect(chatSearchHits(items, 'zzz'), isEmpty);
   });
 
+  test('deep search also matches tool output and thinking', () {
+    final items = [
+      ChatItem.user('hello'),
+      ChatItem.tool('deploy tool output'),
+      ChatItem.thinking('deploy plan'),
+      ChatItem.assistant('done'),
+    ];
+    expect(chatSearchHits(items, 'deploy'), isEmpty);
+    final deep = chatSearchHits(items, 'deploy', deep: true);
+    expect(deep.map((h) => h.kind).toList(), ['tool', 'thinking']);
+  });
+
+  test('row signature ignores text edits but reacts to kinds and timestamps', () {
+    final a = ChatItem.user('one');
+    final b = ChatItem.assistant('two');
+    final s1 = chatRowsSignature([a, b]);
+    a.text = 'one plus more streaming text';
+    expect(chatRowsSignature([a, b]), s1);
+    expect(chatRowsSignature([a, b, ChatItem.tool('t')]), isNot(s1));
+    b.ts = 1700000000000;
+    expect(chatRowsSignature([a, b]), isNot(s1));
+  });
+
   test('snippet centres on the match and marks truncation', () {
     final s = chatSnippet('${'x' * 40}TARGET${'y' * 80}', 'target', before: 5, after: 10);
     expect(s.contains('TARGET'), isTrue);

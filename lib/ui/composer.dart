@@ -155,9 +155,15 @@ class _ComposerState extends State<Composer> {
         _say('${f.name} 超过 25 MB');
         continue;
       }
-      unawaited(widget.store.attach(f.name, await f.readAsBytes()));
+      final raw = await f.readAsBytes();
+      // Camera photos are several MB; shrink them before the base64 upload.
+      final small = await compressImageBytes(raw);
+      if (small != null) _say('${f.name} 已压缩 ${_mbLabel(raw.length)} → ${_mbLabel(small.length)}');
+      unawaited(widget.store.attach(f.name, small ?? raw));
     }
   }
+
+  String _mbLabel(int bytes) => '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
 
   Future<void> steerOrQueue({required bool steer}) async {
     final t = ctl.text;
@@ -297,7 +303,8 @@ class _ComposerState extends State<Composer> {
                   scrollDirection: Axis.horizontal,
                   itemCount: store.attachments.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, i) => AttachChip(a: store.attachments[i], onRemove: store.detach),
+                  itemBuilder: (context, i) =>
+                      AttachChip(a: store.attachments[i], onRemove: store.detach, onRetry: (a) => unawaited(store.retryUpload(a))),
                 ),
               ),
             ),

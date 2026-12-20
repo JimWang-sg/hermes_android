@@ -27,6 +27,7 @@ import 'design.dart';
 import 'log.dart';
 import 'glass.dart';
 import 'img_cache.dart';
+import 'img_compress.dart';
 import 'notify.dart';
 import 'background_connection.dart';
 import 'store.dart';
@@ -1091,8 +1092,12 @@ class _ChatViewState extends State<ChatView> {
   final _findFocus = FocusNode();
   List<ChatItem> _hits = const [];
   int _hitPos = -1;
+  bool _findDeep = false; // also search tool output and thinking blocks
+  List<String> _findRecents = const [];
   ChatItem? _lit; // the hit currently located, drawn with an accent frame
   final Map<ChatItem, GlobalKey> _itemKeys = {};
+  List<ChatRow> _rows = const [];
+  int _rowsSig = -1;
 
   @override
   void initState() {
@@ -1121,6 +1126,9 @@ class _ChatViewState extends State<ChatView> {
       _lit = null;
     });
     _findCtrl.clear();
+    unawaited(loadFindRecents().then((r) {
+      if (mounted && _findOpen) setState(() => _findRecents = r);
+    }));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _findFocus.requestFocus();
     });
@@ -1128,6 +1136,12 @@ class _ChatViewState extends State<ChatView> {
 
   void _closeFind() {
     FocusManager.instance.primaryFocus?.unfocus();
+    final q = _findQuery.trim();
+    if (q.isNotEmpty) {
+      unawaited(pushFindRecent(q).then((r) {
+        if (mounted) setState(() => _findRecents = r);
+      }));
+    }
     setState(() {
       _findOpen = false;
       _findQuery = '';
@@ -1138,8 +1152,13 @@ class _ChatViewState extends State<ChatView> {
     _findCtrl.clear();
   }
 
+  void _toggleDeep() {
+    setState(() => _findDeep = !_findDeep);
+    _onFindChanged(_findQuery);
+  }
+
   void _onFindChanged(String q) {
-    final hits = chatSearchHits(widget.store.items, q);
+    final hits = chatSearchHits(widget.store.items, q, deep: _findDeep);
     setState(() {
       _findQuery = q;
       _hits = hits;
@@ -1365,7 +1384,14 @@ class _ChatViewState extends State<ChatView> {
     // Oldest-first with a plain (non-reversed) list: when the running turn
     // appends or grows, only the tail moves — the message being read keeps its
     // offset instead of being dragged up every frame.
-    final rows = layoutChatRows(store.items);
+    // Layout depends only on kinds and timestamps, so streaming text edits
+    // reuse the previous rows instead of rebuilding the whole list every delta.
+    final sig = chatRowsSignature(store.items);
+    if (sig != _rowsSig) {
+      _rowsSig = sig;
+      _rows = layoutChatRows(store.items);
+    }
+    final rows = _rows;
     final extra = store.running ? 1 : 0;
     final (regenItem, regenPrompt) = _regenContext(rows);
     final canRegen = !store.running && regenItem != null && regenPrompt != null && regenPrompt.isNotEmpty;
@@ -1407,6 +1433,10 @@ class _ChatViewState extends State<ChatView> {
                       item: it,
                       onRegenerate: canRegen && identical(it, regenItem)
                           ? () => unawaited(store.send(regenPrompt))
+                          : null,
+                      onQuote: it.text.trim().isEmpty ? null : () => store.quoteIntoDraft(it.text),
+                      onResend: it.kind == 'user' && it.text.trim().isNotEmpty && !store.running
+                          ? () => unawaited(store.send(it.text))
                           : null,
                     ),
                   ),
@@ -1463,6 +1493,9 @@ class _ChatViewState extends State<ChatView> {
           onNext: () => _stepHit(1),
           onClose: _closeFind,
           top: insets.top,
+          deep: _findDeep,
+          onDeep: _toggleDeep,
+          recents: _findRecents,
         ),
     ]);
   }
@@ -1552,11 +1585,17 @@ class RunningLine extends StatelessWidget {
 }
 
 class MessageTile extends StatefulWidget {
-  const MessageTile({super.key, required this.item, this.onRegenerate});
+  const MessageTile({super.key, required this.item, this.onRegenerate, this.onQuote, this.onResend});
   final ChatItem item;
 
   /// Re-asks the prompt this reply answered; only wired for the latest reply.
   final VoidCallback? onRegenerate;
+
+  /// Quotes this message into the composer draft.
+  final VoidCallback? onQuote;
+
+  /// Sends this user message again.
+  final VoidCallback? onResend;
   @override
   State<MessageTile> createState() => _MessageTileState();
 }
@@ -1578,6 +1617,19 @@ class _MessageTileState extends State<MessageTile> {
     Clipboard.setData(ClipboardData(text: t));
     _snack('已复制');
   }
+
+  /// Compact icon action under a user bubble (copy / quote / resend).
+  Widget _mini(IconCtor icon, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: InkResponse(
+          onTap: () {
+            H.fire(Hx.light);
+            onTap();
+          },
+          radius: 18,
+          child: Padding(padding: const EdgeInsets.all(6), child: ic(icon, size: 14, color: D.faint)),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -1604,6 +1656,15 @@ class _MessageTileState extends State<MessageTile> {
                     TextSpan(children: linkSpans(it.text, txt(15, height: 1.55))),
                     textDirection: _dirOf(it.text),
                   ),
+                ),
+              if (it.text.isNotEmpty || widget.onQuote != null || widget.onResend != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 2, top: 2),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (it.text.isNotEmpty) _mini(tb.Copy.new, '复制整条', () => _copy(it.text)),
+                    if (widget.onQuote != null) _mini(tb.Quote.new, '引用回复', widget.onQuote!),
+                    if (widget.onResend != null) _mini(tb.Send.new, '重新发送', widget.onResend!),
+                  ]),
                 ),
             ]),
           ),
@@ -1672,6 +1733,7 @@ class _MessageTileState extends State<MessageTile> {
                 DAction(tb.Download.new,
                     u.pathSegments.isNotEmpty ? u.pathSegments.last : '下载安装包',
                     () => openChatLink(context, u.toString())),
+              if (widget.onQuote != null) DAction(tb.Quote.new, '引用', widget.onQuote!),
               DAction(tb.Copy.new, '复制', () => _copy(body)),
               if (widget.onRegenerate != null) DAction(tb.Refresh.new, '重新生成', widget.onRegenerate!),
               DAction(_vote == 1 ? tb.ThumbUpFilled.new : tb.ThumbUp.new, _vote == 1 ? '已赞' : '赞',

@@ -1,9 +1,10 @@
 part of '../main.dart';
 
 class AttachChip extends StatelessWidget {
-  const AttachChip({super.key, required this.a, required this.onRemove});
+  const AttachChip({super.key, required this.a, required this.onRemove, this.onRetry});
   final Attachment a;
   final void Function(Attachment) onRemove;
+  final void Function(Attachment)? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -56,11 +57,14 @@ class AttachChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(D.rSm),
         border: Border.all(color: a.error == null ? D.borderSoft : D.danger),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
+      child: InkWell(
+        onTap: a.error != null && onRetry != null ? () => onRetry!(a) : null,
+        borderRadius: BorderRadius.circular(D.rSm),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
         a.uploading
             ? RepaintBoundary(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent)))
             : Tooltip(
-                message: a.error == null ? a.name : '上传失败，重新发送可重试：${a.error}',
+                message: a.error == null ? a.name : '上传失败，点此重试：${a.error}',
                 child: ic(a.error == null ? _fileIcon(a.name) : tb.AlertCircle.new,
                     size: 15, color: a.error == null ? D.accent : D.danger),
               ),
@@ -73,6 +77,7 @@ class AttachChip extends StatelessWidget {
         const SizedBox(width: 2),
         DIconBtn(icon: tb.X.new, size: 28, onPressed: () => onRemove(a)),
       ]),
+      ),
     );
   }
 }

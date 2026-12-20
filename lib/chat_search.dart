@@ -3,14 +3,44 @@ part of '../main.dart';
 /// In-session search: a hit is a message whose text contains the query. Only
 /// the turns a reader scans (prompts, replies, notices) are searched — tool
 /// output and thinking blocks are noise when locating a point in a chat.
-List<ChatItem> chatSearchHits(List<ChatItem> items, String query) {
+List<ChatItem> chatSearchHits(List<ChatItem> items, String query, {bool deep = false}) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return const [];
   return items
       .where((it) =>
-          (it.kind == 'user' || it.kind == 'assistant' || it.kind == 'notice') &&
+          (deep || it.kind == 'user' || it.kind == 'assistant' || it.kind == 'notice') &&
           it.text.toLowerCase().contains(q))
       .toList();
+}
+
+const _findRecentKey = 'chat.find.recent';
+const findRecentMax = 6;
+
+/// Most recent search terms, newest first.
+Future<List<String>> loadFindRecents() async {
+  try {
+    final raw = await Connections.instance.kv.read(_findRecentKey);
+    if (raw == null || raw.isEmpty) return const [];
+    final arr = jsonDecode(raw);
+    return arr is List ? arr.whereType<String>().take(findRecentMax).toList() : const [];
+  } catch (e) {
+    AppLog.i.write('find.recents', e);
+    return const [];
+  }
+}
+
+/// Adds [query] to the front of the saved terms and returns the new list.
+Future<List<String>> pushFindRecent(String query) async {
+  final q = query.trim();
+  if (q.isEmpty) return loadFindRecents();
+  final cur = await loadFindRecents();
+  final next = [q, ...cur.where((e) => e != q)].take(findRecentMax).toList();
+  try {
+    await Connections.instance.kv.write(_findRecentKey, jsonEncode(next));
+  } catch (e) {
+    AppLog.i.write('find.recents', e);
+  }
+  return next;
 }
 
 /// A one-line excerpt around the first match, shown under the find bar.
@@ -41,6 +71,9 @@ class ChatFindBar extends StatelessWidget {
     required this.onNext,
     required this.onClose,
     required this.top,
+    this.deep = false,
+    this.onDeep,
+    this.recents = const [],
   });
 
   final TextEditingController controller;
@@ -54,6 +87,9 @@ class ChatFindBar extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onClose;
   final double top;
+  final bool deep;
+  final VoidCallback? onDeep;
+  final List<String> recents;
 
   @override
   Widget build(BuildContext context) {
@@ -109,8 +145,72 @@ class ChatFindBar extends StatelessWidget {
                   textDirection: dDirOf(snippet),
                   style: txt(11.5, color: D.muted)),
             ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 8, 6),
+            child: Row(children: [
+              // Tools and thinking blocks are noise for most searches; this
+              // widens the net when the phrase only appears in a step.
+              _FindChip(
+                label: '含工具与思考',
+                on: deep,
+                onTap: onDeep,
+              ),
+              if (!active && recents.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: Row(children: [
+                      for (final r in recents)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: _FindChip(label: r, on: false, onTap: () => onChanged(r)),
+                        ),
+                    ]),
+                  ),
+                ),
+              ],
+            ]),
+          ),
         ]),
       ),
     );
   }
+}
+
+
+class _FindChip extends StatelessWidget {
+  const _FindChip({required this.label, required this.on, this.onTap});
+  final String label;
+  final bool on;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(D.rPill),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(D.rPill),
+          onTap: onTap == null
+              ? null
+              : () {
+                  H.fire(Hx.light);
+                  onTap!();
+                },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: on ? D.accent.withValues(alpha: 0.16) : D.surfaceHi.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(D.rPill),
+              border: Border.all(color: on ? D.accent.withValues(alpha: 0.55) : D.borderSoft),
+            ),
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textDirection: dDirOf(label),
+                style: txt(11.5, color: on ? D.accent : D.muted, weight: on ? FontWeight.w600 : FontWeight.w400)),
+          ),
+        ),
+      );
 }
