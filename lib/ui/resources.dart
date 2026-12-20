@@ -3,6 +3,7 @@ part of '../main.dart';
 /// Opens the resource browser for the gateway host: browse directories, preview
 /// files, reference them into the draft, and download them to the phone.
 Future<void> openResources(BuildContext context, HermesStore store) async {
+  FocusManager.instance.primaryFocus?.unfocus();
   await Navigator.of(context).push<void>(
     MaterialPageRoute(builder: (_) => ResourcesPage(store: store)),
   );

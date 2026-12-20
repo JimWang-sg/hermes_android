@@ -342,6 +342,22 @@ class _InlineImageState extends State<InlineImage> {
 
   Future<void> _fetch() async {
     final src = widget.source;
+    // Server files and URLs are cached on disk: reopening a session paints the
+    // picture straight from the cache instead of pulling it again (no flash).
+    final cacheable = isServerPath(src) || src.startsWith('http://') || src.startsWith('https://');
+    if (cacheable) {
+      final hit = await ImgCache.instance.get(src);
+      if (hit != null) {
+        if (mounted) {
+          setState(() {
+            _bytes = hit;
+            _error = null;
+            _busy = false;
+          });
+        }
+        return;
+      }
+    }
     setState(() => _busy = true);
     try {
       List<int> b;
@@ -360,7 +376,9 @@ class _InlineImageState extends State<InlineImage> {
         }
         b = await _downloadWithFallback(uri);
       }
-      if (mounted) setState(() => _bytes = Uint8List.fromList(b));
+      final bytes = Uint8List.fromList(b);
+      if (mounted) setState(() => _bytes = bytes);
+      if (cacheable) unawaited(ImgCache.instance.put(src, bytes));
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {

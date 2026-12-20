@@ -317,6 +317,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
 
     void open(SessionRow r) {
       H.fire(Hx.light);
+      // Leaving the chat: drop the composer's focus so the keyboard does not
+      // come back up (and shift the page) when the drawer closes.
+      FocusManager.instance.primaryFocus?.unfocus();
       Navigator.of(context).pop();
       store.openSession(r);
     }

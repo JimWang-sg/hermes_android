@@ -25,6 +25,7 @@ import 'connections.dart';
 import 'design.dart';
 import 'log.dart';
 import 'glass.dart';
+import 'img_cache.dart';
 import 'notify.dart';
 import 'background_connection.dart';
 import 'store.dart';
@@ -319,12 +320,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     store = HermesStore(gw);
     store.addListener(_toast);
     store.addListener(_pullOffer);
+    store.addListener(_onSessionChange);
     gw.addListener(_backgroundStatus);
+  }
+
+  /// Switching to another conversation must not leave the keyboard up over it.
+  String? _lastOpenSid;
+
+  void _onSessionChange() {
+    final id = store.sid;
+    if (id != _lastOpenSid) {
+      _lastOpenSid = id;
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
   }
 
   void _unbindGateway() {
     store.removeListener(_toast);
     store.removeListener(_pullOffer);
+    store.removeListener(_onSessionChange);
     gw.removeListener(_backgroundStatus);
     store.dispose();
     gw.dispose();
@@ -514,7 +528,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     if ((sz.height - _topH.value).abs() > 0.5) _topH.value = sz.height;
                   },
                   child: RepaintBoundary(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    TopBar(store: store, onMenu: () => scaffoldKey.currentState?.openDrawer()),
+                    TopBar(
+                      store: store,
+                      onMenu: () {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        scaffoldKey.currentState?.openDrawer();
+                      },
+                    ),
                     DReveal(show: gw.state != LinkState.connected, alignment: Alignment.topCenter, child: LinkBanner(gw: gw)),
                   ])),
                 ),
