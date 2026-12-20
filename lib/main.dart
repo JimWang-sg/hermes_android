@@ -175,6 +175,10 @@ class HermesApp extends StatelessWidget {
   }
 }
 
+/// Identity of the home page's state: one per gateway switch, never per theme.
+String homeKey(int epoch, String? connId, String baseUrl, String user) =>
+    '$epoch|$connId|$baseUrl|$user';
+
 /// Loads saved credentials; routes to login or home.
 class Boot extends StatefulWidget {
   const Boot({super.key});
@@ -201,8 +205,8 @@ class _BootState extends State<Boot> {
     super.dispose();
   }
 
-  /// Light/dark switch: repaint the bars and rebuild the page tree (the home
-  /// key carries the theme, so every statically styled token is refreshed).
+  /// Light/dark switch: repaint the bars; the home page listens to the same
+  /// notifier and rebuilds its subtree in place, keeping the open session.
   void _onTheme() {
     if (!mounted) return;
     _applySystemBars();
@@ -277,7 +281,9 @@ class _BootState extends State<Boot> {
       );
     }
     return HomePage(
-      key: ValueKey('$_epoch|${api!.connId}|${api!.baseUrl}|${api!.user}|${themeLight.value}'),
+      // Keyed by the gateway only: a theme switch must never dispose this
+      // state (store, socket, open conversation) and rebuild the page tree.
+      key: ValueKey(homeKey(_epoch, api!.connId, api!.baseUrl, api!.user)),
       api: api!,
       onConnections: _openConnections,
       onLogout: () async {
@@ -445,7 +451,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
+    // Rebuild the whole page in place when the palette flips: D.* tokens are
+    // read at build time, so one rebuild repaints everything without touching
+    // the store, the socket or the conversation the reader is looking at.
+    return ValueListenableBuilder<bool>(
+      valueListenable: themeLight,
+      builder: (context, _, __) => ListenableBuilder(
       listenable: store,
       builder: (context, _) => Scaffold(
         key: scaffoldKey,
@@ -514,7 +525,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:hermes_mobile/design.dart';
+import 'package:hermes_mobile/api.dart';
 import 'package:hermes_mobile/main.dart';
+import 'package:hermes_mobile/store.dart';
 
 void main() {
   tearDown(() => themeLight.value = false);
@@ -78,4 +80,71 @@ void main() {
       expect(contrast, greaterThan(0.35), reason: 'light=$light');
     }
   });
+
+  test('homeKey does not depend on the theme, so a switch keeps HomePage state', () {
+    final k = homeKey(0, 'c1', 'http://gw:8787', 'u');
+    themeLight.value = true;
+    expect(homeKey(0, 'c1', 'http://gw:8787', 'u'), k);
+    expect(k.contains('true'), isFalse);
+  });
+
+  testWidgets('drawer 白天模式 toggle flips the theme without dropping the page', (tester) async {
+    final gw = _IdleGw();
+    final store = HermesStore(gw)..sid = 'session-a';
+    addTearDown(() {
+      store.dispose();
+      gw.close();
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SessionsDrawer(store: store, onLogout: () {})),
+    ));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.byKey(const ValueKey('drawer-footer-toggle')));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.ensureVisible(find.text('白天模式'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('白天模式'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.takeException(), isNull);
+    expect(themeLight.value, isTrue);
+    expect(find.text('白天模式'), findsOneWidget);
+    // The page state (store, open session) is still the same object.
+    expect(store.sid, 'session-a');
+    await tester.tap(find.text('白天模式'));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(themeLight.value, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a ValueListenableBuilder subtree rebuilds in place on theme flip', (tester) async {
+    final probeKey = GlobalKey<_ProbeState>();
+    await tester.pumpWidget(MaterialApp(
+      home: ValueListenableBuilder<bool>(
+        valueListenable: themeLight,
+        builder: (context, _, __) => _Probe(key: probeKey),
+      ),
+    ));
+    final before = probeKey.currentState;
+    themeLight.value = true;
+    await tester.pump();
+    expect(probeKey.currentState, same(before));
+  });
+}
+
+class _Probe extends StatefulWidget {
+  const _Probe({super.key});
+  @override
+  State<_Probe> createState() => _ProbeState();
+}
+
+class _ProbeState extends State<_Probe> {
+  @override
+  Widget build(BuildContext context) => ColoredBox(color: D.bg);
+}
+
+class _IdleGw extends Gateway {
+  _IdleGw() : super(HermesApi('http://localhost', 'u', 'p'));
+  @override
+  Future<void> connect() async {}
 }
