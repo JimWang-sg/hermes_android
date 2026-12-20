@@ -1,0 +1,670 @@
+part of '../main.dart';
+
+/// Opens the resource browser for the gateway host: browse directories, preview
+/// files, reference them into the draft, and download them to the phone.
+Future<void> openResources(BuildContext context, HermesStore store) async {
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(builder: (_) => ResourcesPage(store: store)),
+  );
+}
+
+/// Parent directory of an absolute POSIX path (`/` stays `/`).
+String resParent(String path) {
+  var p = path.trim();
+  while (p.length > 1 && p.endsWith('/')) {
+    p = p.substring(0, p.length - 1);
+  }
+  if (p.isEmpty || p == '/') return '/';
+  final i = p.lastIndexOf('/');
+  return i <= 0 ? '/' : p.substring(0, i);
+}
+
+/// Joins a directory and a child name with a single slash.
+String resJoin(String dir, String name) {
+  if (dir.isEmpty || dir == '/') return '/$name';
+  return dir.endsWith('/') ? '$dir$name' : '$dir/$name';
+}
+
+/// Breadcrumb trail of an absolute path, root first: `(label, fullPath)`.
+List<(String, String)> resCrumbs(String path) {
+  final out = <(String, String)>[('/', '/')];
+  var acc = '';
+  for (final part in path.split('/').where((s) => s.isNotEmpty)) {
+    acc = '$acc/$part';
+    out.add((part, acc));
+  }
+  return out;
+}
+
+enum ResKind { image, text, video, audio, other }
+
+const _resImageExts = {'png', 'jpg', 'jpeg', 'webp', 'gif', 'heic', 'bmp', 'svg'};
+const _resVideoExts = {'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', '3gp'};
+const _resAudioExts = {'mp3', 'm4a', 'wav', 'ogg', 'opus', 'flac', 'aac', 'amr'};
+const _resTextExts = {
+  'txt', 'md', 'markdown', 'json', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'log', //
+  'csv', 'tsv', 'xml', 'html', 'htm', 'css', 'js', 'ts', 'tsx', 'jsx', 'py', 'dart',
+  'kt', 'java', 'go', 'rs', 'c', 'h', 'cpp', 'sh', 'bash', 'sql', 'env', 'gitignore',
+};
+
+String _resExtOf(String name) {
+  final base = name.split('/').last;
+  final i = base.lastIndexOf('.');
+  if (i <= 0 || i == base.length - 1) return '';
+  return base.substring(i + 1).toLowerCase();
+}
+
+ResKind resKindOf(String name) {
+  final ext = _resExtOf(name);
+  if (_resImageExts.contains(ext)) return ResKind.image;
+  if (_resVideoExts.contains(ext)) return ResKind.video;
+  if (_resAudioExts.contains(ext)) return ResKind.audio;
+  if (_resTextExts.contains(ext)) return ResKind.text;
+  return ResKind.other;
+}
+
+/// `1.2 MB` style size label.
+String resSizeLabel(num bytes) {
+  if (bytes < 1024) return '${bytes.round()} B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes < 1024 * 1024 * 1024) return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
+}
+
+/// `2026-12-20 10:44` style time label from epoch milliseconds.
+String resTimeLabel(num mtimeMs) {
+  final d = DateTime.fromMillisecondsSinceEpoch(mtimeMs.round());
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+}
+
+IconCtor _resIcon(bool isDir, ResKind kind) {
+  if (isDir) return tb.Folder.new;
+  return switch (kind) {
+    ResKind.image => tb.Photo.new,
+    ResKind.video => tb.Video.new,
+    ResKind.audio => tb.Music.new,
+    ResKind.text => tb.FileText.new,
+    ResKind.other => tb.File.new,
+  };
+}
+
+/// Browses the gateway host's files (read only): directories, preview, quote
+/// into the conversation, download to the phone.
+class ResourcesPage extends StatefulWidget {
+  const ResourcesPage({super.key, required this.store});
+  final HermesStore store;
+
+  @override
+  State<ResourcesPage> createState() => _ResourcesPageState();
+}
+
+class _ResourcesPageState extends State<ResourcesPage> {
+  HermesApi? _api;
+  String _dir = '';
+  List<Map<String, dynamic>> _entries = const [];
+  bool _loading = true;
+  String? _error;
+  final Set<String> _picked = {};
+  final Map<String, String> _roots = {};
+  String _rootLabel = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    final api = currentApi;
+    _api = api;
+    if (api == null) {
+      setState(() {
+        _loading = false;
+        _error = '未连接网关';
+      });
+      return;
+    }
+    try {
+      final cwd = await api.fsDefaultCwd();
+      var home = resParent(cwd);
+      try {
+        final ws = await api.getJsonAuthed('/api/chat/workspaces');
+        final h = (ws['home'] ?? '').toString();
+        if (h.isNotEmpty) home = h;
+      } catch (e) {
+        AppLog.i.write('res.workspaces', e);
+      }
+      _roots['工作目录'] = cwd;
+      _roots['主目录'] = home;
+      _roots['下载'] = resJoin(home, 'Downloads');
+      if (!mounted) return;
+      await _open(cwd, label: '工作目录');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  Future<void> _open(String dir, {String? label}) async {
+    final api = _api;
+    if (api == null) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _picked.clear();
+    });
+    try {
+      final list = await api.fsList(dir);
+      if (!mounted) return;
+      bool isDir(Map<String, dynamic> e) => e['isDirectory'] == true || e['is_directory'] == true;
+      final rows = list
+          .where((e) {
+            final n = (e['name'] ?? '').toString();
+            return n.isNotEmpty && !n.startsWith('.');
+          })
+          .toList()
+        ..sort((a, b) {
+          final fa = isDir(a), fb = isDir(b);
+          if (fa != fb) return fa ? -1 : 1;
+          return (a['name'] ?? '').toString().toLowerCase().compareTo((b['name'] ?? '').toString().toLowerCase());
+        });
+      setState(() {
+        _dir = dir;
+        _entries = rows;
+        _loading = false;
+        if (label != null) _rootLabel = label;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '无法读取目录：$e';
+      });
+    }
+  }
+
+  Future<void> _preview(String path, String name) async {
+    final act = await showDSheet<String>(context, (c) => _ResourcePreview(path: path, name: name));
+    if (!mounted || act == null) return;
+    if (act == 'ref') {
+      final ok = widget.store.referenceFile(path, name: name);
+      DFeedback.show(context, ok ? '已引用到对话' : '该文件已在输入框中');
+      if (ok) Navigator.of(context).maybePop();
+    } else if (act == 'download') {
+      await _downloadAndOpen(path);
+    }
+  }
+
+  Future<File?> _saveToPhone(String path) async {
+    final api = _api;
+    if (api == null) return null;
+    final b = await api.download(path);
+    final dir = await getApplicationDocumentsDirectory();
+    final f = File('${dir.path}/received/${path.split('/').last}');
+    await f.parent.create(recursive: true);
+    await f.writeAsBytes(b);
+    return f;
+  }
+
+  Future<void> _downloadAndOpen(String path) async {
+    try {
+      final f = await _saveToPhone(path);
+      if (f == null) return;
+      final r = await OpenFilex.open(f.path);
+      if (r.type != ResultType.done && mounted) {
+        DFeedback.show(context, '已保存到手机，但没有可打开此文件的应用');
+      }
+    } catch (e) {
+      if (mounted) DFeedback.show(context, '下载失败：$e');
+    }
+  }
+
+  void _referencePicked() {
+    var n = 0;
+    for (final p in _picked) {
+      if (widget.store.referenceFile(p, name: p.split('/').last)) n++;
+    }
+    if (n == 0) {
+      DFeedback.show(context, '这些文件已在输入框中');
+      return;
+    }
+    DFeedback.show(context, '已引用 $n 个文件到对话');
+    Navigator.of(context).maybePop();
+  }
+
+  Future<void> _downloadPicked() async {
+    final paths = _picked.toList();
+    if (paths.isEmpty) return;
+    if (paths.length == 1) {
+      await _downloadAndOpen(paths.first);
+      return;
+    }
+    var n = 0;
+    try {
+      for (final p in paths) {
+        final f = await _saveToPhone(p);
+        if (f != null) n++;
+      }
+      if (mounted) DFeedback.show(context, '已下载 $n 个文件到手机');
+    } catch (e) {
+      if (mounted) DFeedback.show(context, '下载失败：$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBg,
+      body: DAmbient(
+        child: SafeArea(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const _PageBar(title: '资源'),
+            _rootsBar(),
+            _crumbBar(),
+            Expanded(child: _body()),
+            if (_picked.isNotEmpty) _actionBar(),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _rootsBar() => SizedBox(
+        height: 40,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: [
+            _rootChip('本会话产物', null),
+            for (final e in _roots.entries) _rootChip(e.key, e.value),
+          ],
+        ),
+      );
+
+  Widget _rootChip(String label, String? path) {
+    final on = path != null && _rootLabel == label && _dir == path;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(D.rPill),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(D.rPill),
+          onTap: () {
+            H.fire(Hx.light);
+            if (path == null) {
+              unawaited(showArtifactsSheet(context, widget.store));
+            } else {
+              unawaited(_open(path, label: label));
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? D.accent.withValues(alpha: 0.18) : D.surfaceHi.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(D.rPill),
+              border: Border.all(color: on ? D.accent.withValues(alpha: 0.6) : D.borderSoft),
+            ),
+            child: Text(label,
+                textDirection: dDirOf(label),
+                style: txt(12.5, color: on ? D.accent : D.fg, weight: on ? FontWeight.w700 : FontWeight.w500)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _crumbBar() {
+    final crumbs = resCrumbs(_dir);
+    final parent = resParent(_dir);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 2, 8, 4),
+      child: Row(children: [
+        DIconBtn(
+          icon: tb.ArrowBackUp.new,
+          size: 34,
+          tooltip: '上级目录',
+          onPressed: _dir.isEmpty || _dir == '/' ? null : () => unawaited(_open(parent)),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Row(children: [
+              for (var i = 0; i < crumbs.length; i++) ...[
+                if (i > 0) ic(tb.ChevronRight.new, size: 14, color: D.faint),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    H.fire(Hx.light);
+                    unawaited(_open(crumbs[i].$2));
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+                    child: Text(
+                      crumbs[i].$1,
+                      textDirection: TextDirection.ltr,
+                      style: txt(12.5,
+                          color: i == crumbs.length - 1 ? D.fg : D.muted,
+                          weight: i == crumbs.length - 1 ? FontWeight.w600 : FontWeight.w400),
+                    ),
+                  ),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _body() {
+    if (_loading) return Center(child: CircularProgressIndicator(color: kPrimary));
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ic(tb.AlertCircle.new, size: 26, color: D.danger),
+            const SizedBox(height: 10),
+            Text(_error!, textDirection: dDirOf(_error!), textAlign: TextAlign.center, style: txt(13, color: D.muted, height: 1.5)),
+            const SizedBox(height: 12),
+            DBtn(label: '重试', dense: true, kind: DBtnKind.outline, onPressed: () => unawaited(_open(_dir.isEmpty ? '/' : _dir))),
+          ]),
+        ),
+      );
+    }
+    if (_entries.isEmpty) {
+      return Center(child: Text('此目录没有文件', textDirection: TextDirection.ltr, style: txt(13, color: D.muted)));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 16),
+      itemCount: _entries.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 4),
+      itemBuilder: (c, i) => _row(_entries[i]),
+    );
+  }
+
+  Widget _row(Map<String, dynamic> e) {
+    final name = (e['name'] ?? '').toString();
+    final isDir = e['isDirectory'] == true || e['is_directory'] == true;
+    final path = (e['path'] ?? resJoin(_dir, name)).toString();
+    final kind = resKindOf(name);
+    final on = _picked.contains(path);
+    return Material(
+      color: on ? D.accent.withValues(alpha: 0.10) : Colors.transparent,
+      borderRadius: BorderRadius.circular(D.rMd),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(D.rMd),
+        onTap: () {
+          H.fire(Hx.light);
+          isDir ? unawaited(_open(path)) : unawaited(_preview(path, name));
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: D.surfaceHi,
+                borderRadius: BorderRadius.circular(D.rSm),
+                border: Border.all(color: D.borderSoft),
+              ),
+              child: Center(child: ic(_resIcon(isDir, kind), size: 17, color: isDir ? D.accent : D.muted)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: dDirOf(name),
+                  style: txt(14, weight: FontWeight.w500)),
+            ),
+            if (isDir)
+              ic(tb.ChevronRight.new, size: 17, color: D.faint)
+            else
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  H.fire(Hx.light);
+                  setState(() => on ? _picked.remove(path) : _picked.add(path));
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: ic(on ? tb.CircleCheck.new : tb.Circle.new, size: 20, color: on ? D.accent : D.faint),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _actionBar() => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 8),
+        child: DGlass(
+          radius: 24,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          child: Row(children: [
+            Expanded(
+              child: Text('已选 ${_picked.length} 个',
+                  textDirection: TextDirection.ltr, style: txt(13, color: D.muted)),
+            ),
+            DBtn(label: '引用', dense: true, icon: tb.Link.new, onPressed: _referencePicked),
+            const SizedBox(width: 8),
+            DBtn(label: '下载', dense: true, kind: DBtnKind.outline, icon: tb.Download.new, onPressed: () => unawaited(_downloadPicked())),
+            const SizedBox(width: 4),
+            DIconBtn(icon: tb.X.new, size: 32, tooltip: '取消选择', onPressed: () => setState(_picked.clear)),
+          ]),
+        ),
+      );
+}
+
+/// Preview panel for one host file. Pops `'ref'` (quote into the draft) or
+/// `'download'` (save + open); copies the path in place.
+class _ResourcePreview extends StatefulWidget {
+  const _ResourcePreview({required this.path, required this.name});
+  final String path;
+  final String name;
+
+  @override
+  State<_ResourcePreview> createState() => _ResourcePreviewState();
+}
+
+class _ResourcePreviewState extends State<_ResourcePreview> {
+  bool _busy = true;
+  String? _error;
+  Map<String, dynamic>? _stat;
+  List<int>? _bytes;
+  Map<String, dynamic>? _text;
+
+  ResKind get _kind => resKindOf(widget.name);
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final api = currentApi;
+    if (api == null) {
+      setState(() {
+        _busy = false;
+        _error = '未连接网关';
+      });
+      return;
+    }
+    try {
+      try {
+        _stat = await api.fsStat(widget.path);
+      } catch (e) {
+        AppLog.i.write('res.stat', e);
+      }
+      switch (_kind) {
+        case ResKind.image:
+          _bytes = await api.download(widget.path);
+        case ResKind.text:
+          _text = await api.fsReadText(widget.path);
+        case ResKind.video:
+        case ResKind.audio:
+        case ResKind.other:
+          break;
+      }
+      if (mounted) setState(() => _busy = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  Widget _meta() {
+    final s = _stat;
+    if (s == null) return const SizedBox.shrink();
+    final size = s['size'];
+    final mtime = s['mtimeMs'];
+    final bits = <String>[
+      if (size is num) resSizeLabel(size),
+      if (mtime is num) resTimeLabel(mtime),
+    ];
+    if (bits.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 2, left: 2),
+      child: Text(bits.join(' · '), textDirection: TextDirection.ltr, style: txt(11.5, color: D.faint)),
+    );
+  }
+
+  Widget _content() {
+    if (_busy) return Center(child: CircularProgressIndicator(color: kPrimary));
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(_error!, textDirection: dDirOf(_error!), textAlign: TextAlign.center, style: txt(13, color: D.danger)),
+        ),
+      );
+    }
+    switch (_kind) {
+      case ResKind.image:
+        final b = _bytes;
+        if (b == null || b.isEmpty) return const SizedBox.shrink();
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(D.rMd),
+          child: InteractiveViewer(
+            maxScale: 4,
+            child: Image.memory(Uint8List.fromList(b), fit: BoxFit.contain, gaplessPlayback: true),
+          ),
+        );
+      case ResKind.text:
+        final t = (_text?['text'] ?? '').toString();
+        final cut = _text?['truncated'] == true;
+        return SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SelectableText(
+              t,
+              textDirection: dDirOf(t),
+              style: TextStyle(fontSize: 12.5, height: 1.45, fontFamily: 'monospace', color: D.fg),
+            ),
+            if (cut)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('文件较长，仅显示前一部分。', textDirection: TextDirection.ltr, style: txt(11.5, color: D.faint)),
+              ),
+          ]),
+        );
+      case ResKind.video:
+        return SingleChildScrollView(child: ServerVideoCard(path: widget.path));
+      case ResKind.audio:
+      case ResKind.other:
+        return SingleChildScrollView(child: MediaCard(path: widget.path));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.of(context).size.height;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: DGlass(
+          height: h * 0.68,
+          radius: 30,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
+              ),
+            ),
+            Row(children: [
+              ic(_resIcon(false, _kind), size: 18, color: D.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(widget.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: dDirOf(widget.name),
+                      style: txt(15.5, weight: FontWeight.w700)),
+                  _meta(),
+                ]),
+              ),
+              DIconBtn(icon: tb.X.new, size: 36, tooltip: '关闭', onPressed: () => Navigator.of(context).pop()),
+            ]),
+            const SizedBox(height: 10),
+            Expanded(child: _content()),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: DBtn(
+                  label: '引用到对话',
+                  dense: true,
+                  icon: tb.Link.new,
+                  onPressed: () => Navigator.of(context).pop('ref'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: DBtn(
+                  label: '下载',
+                  dense: true,
+                  kind: DBtnKind.outline,
+                  icon: tb.Download.new,
+                  onPressed: () => Navigator.of(context).pop('download'),
+                ),
+              ),
+              const SizedBox(width: 4),
+              DIconBtn(
+                icon: tb.Copy.new,
+                size: 36,
+                tooltip: '复制路径',
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: widget.path));
+                  if (context.mounted) DFeedback.show(context, '已复制路径');
+                },
+              ),
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}

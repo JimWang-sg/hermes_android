@@ -156,6 +156,25 @@ class HermesApi {
     return r.bodyBytes;
   }
 
+  /// List a directory on the gateway host (`/api/fs/list`): entries carry
+  /// absolute `path`, `name` and `isDirectory`.
+  Future<List<Map<String, dynamic>>> fsList(String path) async {
+    final j = await getJsonAuthed('/api/fs/list?path=${Uri.encodeQueryComponent(path)}');
+    return [for (final e in (j['entries'] as List? ?? const [])) Map<String, dynamic>.from(e as Map)];
+  }
+
+  /// Size and mtime of one host file (`/api/fs/stat`).
+  Future<Map<String, dynamic>> fsStat(String path) =>
+      getJsonAuthed('/api/fs/stat?path=${Uri.encodeQueryComponent(path)}');
+
+  /// Text preview of a host file (`/api/fs/read-text`); the server truncates.
+  Future<Map<String, dynamic>> fsReadText(String path) =>
+      getJsonAuthed('/api/fs/read-text?path=${Uri.encodeQueryComponent(path)}');
+
+  /// The gateway's default working directory (`/api/fs/default-cwd`).
+  Future<String> fsDefaultCwd() async =>
+      ((await getJsonAuthed('/api/fs/default-cwd'))['cwd'] ?? '').toString();
+
   /// The latest page of a stored session's transcript (chronological). This is
   /// the transcript source the desktop uses too: `session.resume` with the
   /// full history serialises every message of the whole compression lineage

@@ -34,6 +34,7 @@ part 'ui/sessions_drawer.dart';
 part 'ui/composer.dart';
 part 'ui/media.dart';
 part 'ui/connections.dart';
+part 'ui/resources.dart';
 
 // Hermes Desktop tokens (apps/desktop/src/styles.css), resolved from [D] at
 // build time so they follow the light/dark switch.
@@ -645,8 +646,8 @@ class TopBar extends StatelessWidget {
         if (store.sid != null) ...[
           _BarBtn(
             icon: tb.Folder.new,
-            tooltip: '本会话产物',
-            onPressed: () => unawaited(showArtifactsSheet(context, store)),
+            tooltip: '资源',
+            onPressed: () => unawaited(openResources(context, store)),
           ),
           const SizedBox(width: 2),
           _BarBtn(

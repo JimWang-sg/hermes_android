@@ -1186,6 +1186,24 @@ class HermesStore extends ChangeNotifier {
     await _upload(a);
   }
 
+  /// Put an existing file on the gateway into the draft as a reference, with no
+  /// upload: the turn carries `@file:<path>` / `@image:<path>` directly. Returns
+  /// false when there is no open session or the file is already attached.
+  bool referenceFile(String path, {String? name}) {
+    final sessionId = sid;
+    if (sessionId == null || path.isEmpty) return false;
+    if (attachments.any((a) => a.path == path && a.error == null)) return false;
+    final base = (name == null || name.isEmpty) ? path.split('/').last : name;
+    final ext = base.contains('.') ? base.split('.').last.toLowerCase() : '';
+    final isImage = const {'png', 'jpg', 'jpeg', 'webp', 'gif', 'heic', 'bmp'}.contains(ext);
+    final a = Attachment(base, isImage,
+        ref: '@${isImage ? 'image' : 'file'}:${_quoteRef(path)}', path: path, sessionId: sessionId)
+      ..uploading = false;
+    attachments.add(a);
+    notifyListeners();
+    return true;
+  }
+
   Future<void> _upload(Attachment a) async {
     a.uploading = true;
     a.error = null;
