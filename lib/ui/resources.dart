@@ -450,6 +450,184 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
     );
   }
 
+  String _joinPath(String dir, String name) => dir == '/' ? '/$name' : (dir.isEmpty ? '/$name' : '$dir/$name');
+
+  static String _mimeOfName(String name) {
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    switch (ext) {
+      case 'png':
+        return 'image/png';
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'pdf':
+        return 'application/pdf';
+      case 'txt':
+      case 'md':
+      case 'json':
+      case 'yaml':
+      case 'yml':
+      case 'py':
+      case 'dart':
+      case 'sh':
+      case 'csv':
+      case 'log':
+        return 'text/plain';
+      case 'mp4':
+        return 'video/mp4';
+      case 'mp3':
+        return 'audio/mpeg';
+      default:
+        return 'application/octet-stream';
+    }
+  }
+
+  /// Asks for a name and runs [onSubmit] until it succeeds; returns the name
+  /// when the dialog closed on success, null when cancelled.
+  Future<void> _nameDialog({
+    required String title,
+    required String hint,
+    required String confirmLabel,
+    String initial = '',
+    required Future<bool> Function(String name) onSubmit,
+  }) async {
+    await showDDialog<void>(context, (c) => _FsNameDialog(
+          title: title,
+          hint: hint,
+          confirmLabel: confirmLabel,
+          initial: initial,
+          onSubmit: onSubmit,
+        ));
+  }
+
+  Future<void> _mkdir() async {
+    final api = _api;
+    if (api == null) return;
+    var created = false;
+    await _nameDialog(
+      title: '新建文件夹',
+      hint: '文件夹名称',
+      confirmLabel: '创建',
+      onSubmit: (n) async {
+        try {
+          await api.fsMkdir(_joinPath(_dir, n));
+          created = true;
+          return true;
+        } catch (e) {
+          if (mounted) DFeedback.show(context, '$e');
+          return false;
+        }
+      },
+    );
+    if (created && mounted) unawaited(_reload());
+  }
+
+  Future<void> _renamePicked() async {
+    final api = _api;
+    if (api == null || _picked.length != 1) return;
+    final path = _picked.first;
+    final old = path.split('/').last;
+    var done = false;
+    await _nameDialog(
+      title: '重命名',
+      hint: '新名称',
+      initial: old,
+      confirmLabel: '保存',
+      onSubmit: (n) async {
+        if (n == old) return true;
+        try {
+          await api.fsRename(path, n);
+          done = true;
+          return true;
+        } catch (e) {
+          if (mounted) DFeedback.show(context, '$e');
+          return false;
+        }
+      },
+    );
+    if (mounted && done) {
+      setState(_picked.clear);
+      unawaited(_reload());
+    }
+  }
+
+  Future<void> _deletePicked() async {
+    final api = _api;
+    if (api == null || _picked.isEmpty) return;
+    final paths = _picked.toList();
+    final ok = await showDDialog<bool>(context, (c) => _ConfirmDialog(
+          title: paths.length == 1 ? '删除「${paths.first.split('/').last}」？' : '删除选中的 ${paths.length} 项？',
+          message: '文件会从服务器上直接删除，无法在应用内恢复。',
+          confirmLabel: '删除',
+          danger: true,
+        ));
+    if (ok != true || !mounted) return;
+    var failed = 0;
+    String? lastErr;
+    for (final p in paths) {
+      try {
+        await api.fsDelete(p, recursive: true);
+      } catch (e) {
+        failed++;
+        lastErr = '$e';
+      }
+    }
+    if (!mounted) return;
+    setState(_picked.clear);
+    if (failed > 0) DFeedback.show(context, '$failed 项删除失败：$lastErr');
+    unawaited(_reload());
+  }
+
+  Future<void> _upload() async {
+    final api = _api;
+    if (api == null) return;
+    final List<PlatformFile> files;
+    try {
+      files = await FilePicker.pickFiles();
+    } catch (e) {
+      if (mounted) DFeedback.show(context, '无法打开文件选择器：$e');
+      return;
+    }
+    if (files.isEmpty) return;
+    var okCount = 0;
+    String? lastErr;
+    for (final f in files) {
+      try {
+        final raw = await f.readAsBytes();
+        if (raw.length > 25 * 1024 * 1024) {
+          lastErr = '${f.name} 超过 25 MB';
+          continue;
+        }
+        final small = await compressImageBytes(raw);
+        await api.fsUpload(_joinPath(_dir, f.name), small ?? raw, mime: _mimeOfName(f.name), overwrite: true);
+        okCount++;
+      } catch (e) {
+        lastErr = '${f.name}：$e';
+      }
+    }
+    if (!mounted) return;
+    if (okCount > 0) {
+      DFeedback.show(context, '已上传 $okCount 个文件');
+      unawaited(_reload());
+    }
+    if (lastErr != null) DFeedback.show(context, '上传失败 $lastErr');
+  }
+
+  /// Directory-level actions: create a folder, upload a file from the phone.
+  Future<void> _dirMenu() async {
+    final pick = await showDDialog<String>(context, (c) => _FsMenu(items: const [
+          (tb.FolderPlus.new, '新建文件夹', 'mkdir'),
+          (tb.Upload.new, '上传文件', 'upload'),
+        ]));
+    if (!mounted) return;
+    if (pick == 'mkdir') unawaited(_mkdir());
+    if (pick == 'upload') unawaited(_upload());
+  }
+
   Widget _crumbBar() {
     final crumbs = resCrumbs(_dir);
     final parent = resParent(_dir);
@@ -490,6 +668,7 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
             ]),
           ),
         ),
+        DIconBtn(icon: tb.Dots.new, size: 34, tooltip: '文件夹操作', onPressed: () => unawaited(_dirMenu())),
       ]),
     );
   }
@@ -665,6 +844,12 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
             DBtn(label: '引用', dense: true, icon: tb.Link.new, onPressed: _referencePicked),
             const SizedBox(width: 8),
             DBtn(label: '下载', dense: true, kind: DBtnKind.outline, icon: tb.Download.new, onPressed: () => unawaited(_downloadPicked())),
+            if (_picked.length == 1) ...[
+              const SizedBox(width: 6),
+              DIconBtn(icon: tb.Pencil.new, size: 32, tooltip: '重命名', onPressed: () => unawaited(_renamePicked())),
+            ],
+            const SizedBox(width: 6),
+            DIconBtn(icon: tb.Trash.new, size: 32, tooltip: '删除', onPressed: () => unawaited(_deletePicked())),
             const SizedBox(width: 4),
             DIconBtn(icon: tb.X.new, size: 32, tooltip: '取消选择', onPressed: () => setState(_picked.clear)),
           ]),
@@ -979,6 +1164,202 @@ class _RecentPanel extends StatelessWidget {
                 },
               ),
             ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Name prompt used by 新建文件夹 / 重命名: stays open with an error until
+/// [onSubmit] succeeds, then pops.
+class _FsNameDialog extends StatefulWidget {
+  const _FsNameDialog({
+    required this.title,
+    required this.hint,
+    required this.confirmLabel,
+    required this.onSubmit,
+    this.initial = '',
+  });
+  final String title;
+  final String hint;
+  final String confirmLabel;
+  final String initial;
+  final Future<bool> Function(String name) onSubmit;
+
+  @override
+  State<_FsNameDialog> createState() => _FsNameDialogState();
+}
+
+class _FsNameDialogState extends State<_FsNameDialog> {
+  late final TextEditingController ctl = TextEditingController(text: widget.initial);
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    ctl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (busy) return;
+    final t = ctl.text.trim();
+    if (t.isEmpty) {
+      setState(() => error = '名称不能为空。');
+      return;
+    }
+    if (t.contains('/')) {
+      setState(() => error = '名称里不能有 /');
+      return;
+    }
+    if (t == widget.initial) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final ok = await widget.onSubmit(t);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(widget.title, textDirection: dDirOf(widget.title), style: txt(17, weight: FontWeight.w700, height: 1.35)),
+            const SizedBox(height: 14),
+            DInput(
+              child: Row(children: [
+                ic(tb.Edit.new, size: 16),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: ctl,
+                    autofocus: true,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _save(),
+                    textDirection: TextDirection.ltr,
+                    style: txt(14.5),
+                    cursorColor: D.accent,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: widget.hint,
+                      hintStyle: txt(14.5, color: D.faint),
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 10),
+              Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger)),
+            ],
+            const SizedBox(height: 20),
+            DBtn(label: busy ? '处理中…' : widget.confirmLabel, icon: tb.Check.new, onPressed: busy ? null : _save),
+            const SizedBox(height: 8),
+            DBtn(label: '取消', kind: DBtnKind.outline, onPressed: busy ? null : () => Navigator.of(context).pop()),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Yes/no dialog for destructive actions; pops true when confirmed.
+class _ConfirmDialog extends StatelessWidget {
+  const _ConfirmDialog({
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    this.danger = false,
+  });
+  final String title;
+  final String message;
+  final String confirmLabel;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: DGlass(
+          radius: 28,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(title, textDirection: dDirOf(title), style: txt(16.5, weight: FontWeight.w700, height: 1.35)),
+            const SizedBox(height: 10),
+            Text(message, textDirection: dDirOf(message), style: txt(13.5, color: D.muted, height: 1.5)),
+            const SizedBox(height: 18),
+            DBtn(
+              label: confirmLabel,
+              icon: danger ? tb.Trash.new : tb.Check.new,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+            const SizedBox(height: 8),
+            DBtn(label: '取消', kind: DBtnKind.outline, onPressed: () => Navigator.of(context).pop(false)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small action sheet for the folder-level menu; pops the picked key.
+class _FsMenu extends StatelessWidget {
+  const _FsMenu({required this.items});
+  final List<(IconCtor, String, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: DGlass(
+          radius: 24,
+          panel: true,
+          tint: G.panelTint,
+          pad: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final it in items)
+              InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => Navigator.of(context).pop(it.$3),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                  child: Row(children: [
+                    ic(it.$1, size: 18, color: D.muted),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(it.$2, style: txt(14.5, weight: FontWeight.w600))),
+                  ]),
+                ),
+              ),
           ]),
         ),
       ),
