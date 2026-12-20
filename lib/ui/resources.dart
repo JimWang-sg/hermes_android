@@ -718,11 +718,39 @@ class _ResourcePreviewState extends State<_ResourcePreview> {
       case ResKind.image:
         final b = _bytes;
         if (b == null || b.isEmpty) return const SizedBox.shrink();
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(D.rMd),
-          child: InteractiveViewer(
-            maxScale: 4,
-            child: Image.memory(Uint8List.fromList(b), fit: BoxFit.contain, gaplessPlayback: true),
+        // Tap opens the full-screen viewer, where zooming uses the whole
+        // screen instead of being clipped to this preview pane.
+        return GestureDetector(
+          onTap: () {
+            H.fire(Hx.light);
+            final name = widget.name;
+            unawaited(showDialog<void>(
+              context: context,
+              barrierColor: Colors.black,
+              builder: (c) => ImageViewerDialog(bytes: b, name: name),
+            ));
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(D.rMd),
+            child: Stack(fit: StackFit.expand, children: [
+              Image.memory(Uint8List.fromList(b), fit: BoxFit.contain, gaplessPlayback: true),
+              Positioned(
+                right: 8,
+                bottom: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(D.rPill),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    ic(tb.ArrowsMaximize.new, size: 13, color: Colors.white),
+                    const SizedBox(width: 4),
+                    Text('点击放大', textDirection: TextDirection.ltr, style: txt(11, color: Colors.white)),
+                  ]),
+                ),
+              ),
+            ]),
           ),
         );
       case ResKind.text:

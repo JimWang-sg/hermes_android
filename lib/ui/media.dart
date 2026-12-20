@@ -526,12 +526,19 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
     return Dialog(
       backgroundColor: Colors.black,
       insetPadding: EdgeInsets.zero,
-      child: Stack(children: [
-        Center(
+      // Expand to the whole screen: a Dialog otherwise shrinks to its child,
+      // which capped zooming to the image's own box instead of the screen.
+      child: SizedBox.expand(
+        child: Stack(children: [
+        Positioned.fill(
           child: InteractiveViewer(
             minScale: 0.5,
-            maxScale: 4,
-            child: Image.memory(_uiBytes, gaplessPlayback: true),
+            maxScale: 5,
+            boundaryMargin: const EdgeInsets.all(32),
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox.expand(
+              child: Image.memory(_uiBytes, gaplessPlayback: true, fit: BoxFit.contain),
+            ),
           ),
         ),
         Positioned(
@@ -570,7 +577,8 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
             ]),
           ),
         ),
-      ]),
+        ]),
+      ),
     );
   }
 }
