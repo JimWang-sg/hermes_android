@@ -122,4 +122,19 @@ void main() {
     expect(find.text('karem'), findsOneWidget);
     expect(find.text('删除网关'), findsOneWidget);
   });
+
+  testWidgets('plain-http public gateway can be opted into from the editor', (tester) async {
+    final c = mk('a', 'frp 转发', 'http://122.51.214.230:39121');
+    await tester.pumpWidget(MaterialApp(home: ConnectionEditorPage(existing: c)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存并连接'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('不能用明文 http 连接公网地址'), findsOneWidget);
+    expect(find.text('我了解风险，仍要使用明文 HTTP 连接（不加密）'), findsOneWidget);
+
+    await tester.tap(find.text('我了解风险，仍要使用明文 HTTP 连接（不加密）'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('不能用明文 http'), findsNothing);
+    expect(find.text('我了解风险，仍要使用明文 HTTP 连接（不加密）'), findsNothing);
+  });
 }

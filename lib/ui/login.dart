@@ -13,6 +13,9 @@ class _LoginPageState extends State<LoginPage> {
   final pass = TextEditingController();
   bool busy = false;
   String? error;
+
+  /// Normalized URL the user explicitly accepted as plain-http.
+  String? allowHttpFor;
   List<Conn> saved = [];
   String? usingId;
 
@@ -126,6 +129,13 @@ class _LoginPageState extends State<LoginPage> {
         ),
       ]);
 
+  /// The current error is only the plain-http warning: offer the opt-in.
+  bool get _cleartextError {
+    final base = Connections.normalizeUrl(url.text);
+    final bad = Connections.cleartextProblem(base);
+    return bad != null && bad == error && allowHttpFor != base;
+  }
+
   Future<void> submit({String? of}) async {
     setState(() {
       busy = true;
@@ -146,7 +156,7 @@ class _LoginPageState extends State<LoginPage> {
     }
     final base = Connections.normalizeUrl(url.text);
     final bad = Connections.cleartextProblem(base);
-    if (bad != null) {
+    if (bad != null && allowHttpFor != base) {
       if (mounted) {
         setState(() {
           busy = false;
@@ -221,6 +231,26 @@ class _LoginPageState extends State<LoginPage> {
                         Expanded(child: Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger))),
                       ]),
                     ),
+                    if (_cleartextError)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() {
+                          allowHttpFor = Connections.normalizeUrl(url.text);
+                          error = null;
+                        }),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 6, bottom: 2),
+                          child: Row(children: [
+                            ic(tb.ShieldCheck.new, size: 15, color: D.accent),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text('我了解风险，仍要使用明文 HTTP 连接（不加密）',
+                                  textDirection: dDirOf('我了解风险，仍要使用明文 HTTP 连接（不加密）'),
+                                  style: txt(12.5, color: D.accent, weight: FontWeight.w600)),
+                            ),
+                          ]),
+                        ),
+                      ),
                   ],
                   const SizedBox(height: 20),
                   DBtn(

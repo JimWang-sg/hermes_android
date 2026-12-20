@@ -252,6 +252,10 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
   String? error;
   String? okMsg;
 
+  /// Normalized URL the user explicitly accepted as plain-http (e.g. their own
+  /// frp tunnel to a public IP). Cleared whenever the address changes.
+  String? allowHttpFor;
+
   @override
   void dispose() {
     name.dispose();
@@ -263,8 +267,9 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
 
   String? _validate() {
     if (url.text.trim().isEmpty) return '请输入服务器地址。';
-    final bad = Connections.cleartextProblem(Connections.normalizeUrl(url.text));
-    if (bad != null) return bad;
+    final base = Connections.normalizeUrl(url.text);
+    final bad = Connections.cleartextProblem(base);
+    if (bad != null && allowHttpFor != base) return bad;
     if (user.text.trim().isEmpty) return '请输入用户名。';
     if (pass.text.isEmpty) return '请输入密码。';
     return null;
@@ -379,6 +384,13 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
     ]);
   }
 
+  /// The current error is only the plain-http warning: offer the opt-in.
+  bool get _cleartextError {
+    final base = Connections.normalizeUrl(url.text);
+    final bad = Connections.cleartextProblem(base);
+    return bad != null && bad == error && allowHttpFor != base;
+  }
+
   @override
   Widget build(BuildContext context) {
     final editing = widget.existing != null;
@@ -433,6 +445,29 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
                         Expanded(child: Text(error!, textDirection: dDirOf(error!), style: txt(12.5, color: D.danger))),
                       ]),
                     ),
+                    if (_cleartextError)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() {
+                            allowHttpFor = Connections.normalizeUrl(url.text);
+                            error = null;
+                          }),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                            child: Row(children: [
+                              ic(tb.ShieldCheck.new, size: 15, color: D.accent),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text('我了解风险，仍要使用明文 HTTP 连接（不加密）',
+                                    textDirection: dDirOf('我了解风险，仍要使用明文 HTTP 连接（不加密）'),
+                                    style: txt(12.5, color: D.accent, weight: FontWeight.w600)),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ),
                   ],
                   if (okMsg != null) ...[
                     const SizedBox(height: 14),
