@@ -565,6 +565,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         scaffoldKey.currentState?.openDrawer();
                       },
                     ),
+                    const TopNoticeHost(),
                     DReveal(show: gw.state != LinkState.connected, alignment: Alignment.topCenter, child: LinkBanner(gw: gw)),
                   ])),
                 ),

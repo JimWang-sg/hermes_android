@@ -331,6 +331,9 @@ class HermesStore extends ChangeNotifier {
 
   void _onLink() {
     if (gw.state == LinkState.connected) {
+      // Reconnected: drop any notice left over from the outage.
+      toast = null;
+      DFeedback.dismissTop();
       refreshSessions();
       refreshActive();
       refreshBots();
@@ -356,6 +359,9 @@ class HermesStore extends ChangeNotifier {
   }
 
   void _flash(String msg) {
+    // A call that was in flight while the socket dropped fails only after the
+    // link is back: never let that stale "未连接到服务器" land on a live chat.
+    if (gw.state == LinkState.connected && msg.contains('未连接到服务器')) return;
     toast = msg;
     notifyListeners();
   }
@@ -413,7 +419,9 @@ class HermesStore extends ChangeNotifier {
       ]);
     } catch (e) {
       AppLog.i.write('refresh_sessions', e);
-      _flash('无法加载会话：$e');
+      // Offline is already shown by the link banner at the top; flashing it here
+      // fires late (when the call finally times out) and lands over the composer.
+      if (gw.state == LinkState.connected) _flash('无法加载会话：$e');
     }
     loadingSessions = false;
     notifyListeners();

@@ -390,6 +390,7 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
         child: SafeArea(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const _PageBar(title: '资源'),
+            const TopNoticeHost(),
             _rootsBar(),
             _crumbBar(),
             _searchBar(),

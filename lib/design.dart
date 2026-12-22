@@ -1077,9 +1077,38 @@ class DDialog extends StatelessWidget {
 
 /// Non-blocking feedback, used by copy, uploads, configuration and errors.
 class DFeedback {
+  /// The current top-of-screen notice. Errors render under the title bar via
+  /// [TopNoticeHost] instead of a bottom snackbar that sits over the composer.
+  static final ValueNotifier<String?> top = ValueNotifier(null);
+  static Timer? _topTimer;
+  static int _hosts = 0;
+
+  static void hostMounted() => _hosts++;
+  static void hostDisposed() {
+    if (_hosts > 0) _hosts--;
+  }
+
+  static void showTop(String message) {
+    top.value = message;
+    _topTimer?.cancel();
+    _topTimer = Timer(const Duration(seconds: 9), dismissTop);
+  }
+
+  static void dismissTop() {
+    _topTimer?.cancel();
+    _topTimer = null;
+    if (top.value != null) top.value = null;
+  }
+
   static void show(BuildContext context, String message, {DNoticeKind? kind}) {
     final tone = kind ?? (RegExp(r'^(无法|失败|不能)').hasMatch(message)
         ? DNoticeKind.error : RegExp(r'^(已复制|已指引|会话已拉取|生物识别锁)').hasMatch(message) ? DNoticeKind.success : DNoticeKind.info);
+    // Errors belong at the top of the screen: a failed request used to drop a
+    // stale "未连接到服务器" toast right on top of the input box.
+    if (tone == DNoticeKind.error && _hosts > 0) {
+      showTop(message);
+      return;
+    }
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
     messenger.hideCurrentSnackBar();
@@ -1103,6 +1132,56 @@ class DFeedback {
   }
 }
 
+
+/// Renders [DFeedback.top] as a glass strip under the page bar. Mount one on
+/// every full-screen page so error notices never cover the composer.
+class TopNoticeHost extends StatefulWidget {
+  const TopNoticeHost({super.key});
+  @override
+  State<TopNoticeHost> createState() => _TopNoticeHostState();
+}
+
+class _TopNoticeHostState extends State<TopNoticeHost> {
+  @override
+  void initState() {
+    super.initState();
+    DFeedback.hostMounted();
+  }
+
+  @override
+  void dispose() {
+    DFeedback.hostDisposed();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: DFeedback.top,
+      builder: (context, msg, _) => DReveal(
+        show: msg != null,
+        alignment: Alignment.topCenter,
+        child: msg == null
+            ? const SizedBox.shrink()
+            : DGlass(
+                margin: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                pad: const EdgeInsetsDirectional.fromSTEB(12, 8, 6, 8),
+                radius: D.rLg,
+                tint: G.panelTint,
+                child: Row(children: [
+                  ic(tb.AlertTriangle.new, size: 16, color: D.danger),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(msg, textDirection: dDirOf(msg), maxLines: 3, overflow: TextOverflow.ellipsis,
+                        style: txt(12.5, height: 1.45)),
+                  ),
+                  DIconBtn(icon: tb.X.new, size: 28, tooltip: '关闭', onPressed: DFeedback.dismissTop),
+                ]),
+              ),
+      ),
+    );
+  }
+}
 
 /// Show/hide a surface with a height tween plus fade, lift and slight scale,
 /// anchored to its bottom edge (menus and chips grow out of the composer).

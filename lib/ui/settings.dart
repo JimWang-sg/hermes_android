@@ -66,6 +66,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: SafeArea(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const _PageBar(title: '设置'),
+            const TopNoticeHost(),
             Expanded(
               child: ListView(padding: const EdgeInsets.fromLTRB(14, 6, 14, 24), children: [
                 _section('外观'),
