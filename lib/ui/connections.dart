@@ -40,7 +40,9 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
       busyId = c.id;
       error = null;
     });
-    final a = HermesApi(Connections.normalizeUrl(c.url), c.user, c.pass)..connId = c.id;
+    final a = HermesApi(Connections.normalizeUrl(c.url), c.user, c.pass)
+      ..connId = c.id
+      ..altUrls = [...c.urls];
     try {
       await a.login();
       await a.ticket(); // prove the WS leg before leaving the page
@@ -243,7 +245,8 @@ class ConnectionEditorPage extends StatefulWidget {
 
 class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
   late final TextEditingController name = TextEditingController(text: widget.existing?.name ?? '');
-  late final TextEditingController url = TextEditingController(text: widget.existing?.url ?? '');
+  late final TextEditingController url = TextEditingController(
+      text: [widget.existing?.url ?? '', ...?widget.existing?.urls].where((e) => e.isNotEmpty).join('\n'));
   late final TextEditingController user = TextEditingController(text: widget.existing?.user ?? '');
   late final TextEditingController pass = TextEditingController(text: widget.existing?.pass ?? '');
   bool obscure = true;
@@ -266,10 +269,12 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
   }
 
   String? _validate() {
-    if (url.text.trim().isEmpty) return '请输入服务器地址。';
-    final base = Connections.normalizeUrl(url.text);
-    final bad = Connections.cleartextProblem(base);
-    if (bad != null && allowHttpFor != base) return bad;
+    final routes = parseRoutes(url.text);
+    if (routes.isEmpty) return '请输入服务器地址。';
+    for (final r in routes) {
+      final bad = Connections.cleartextProblem(r);
+      if (bad != null && allowHttpFor != r) return bad;
+    }
     if (user.text.trim().isEmpty) return '请输入用户名。';
     if (pass.text.isEmpty) return '请输入密码。';
     return null;
@@ -284,9 +289,11 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
       });
       return null;
     }
-    return HermesApi(Connections.normalizeUrl(url.text), user.text.trim(), pass.text)
+    final routes = parseRoutes(url.text);
+    return HermesApi(routes.first, user.text.trim(), pass.text)
       ..connId = widget.existing?.id
-      ..connName = name.text.trim();
+      ..connName = name.text.trim()
+      ..altUrls = routes.skip(1).toList();
   }
 
   Future<void> _test() async {
@@ -352,7 +359,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
   }
 
   Widget _efield(String label, TextEditingController c, IconCtor icon,
-      {String? hint, bool obscureField = false, Widget? suffix}) {
+      {String? hint, bool obscureField = false, Widget? suffix, bool multiline = false}) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 6),
@@ -367,6 +374,8 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
               controller: c,
               obscureText: obscureField,
               textDirection: TextDirection.ltr,
+              maxLines: multiline ? null : 1,
+              keyboardType: multiline ? TextInputType.multiline : null,
               style: txt(14.5),
               cursorColor: D.accent,
               decoration: InputDecoration(
@@ -386,9 +395,10 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
 
   /// The current error is only the plain-http warning: offer the opt-in.
   bool get _cleartextError {
-    final base = Connections.normalizeUrl(url.text);
-    final bad = Connections.cleartextProblem(base);
-    return bad != null && bad == error && allowHttpFor != base;
+    return parseRoutes(url.text).any((r) {
+      final bad = Connections.cleartextProblem(r);
+      return bad != null && bad == error && allowHttpFor != r;
+    });
   }
 
   @override
@@ -409,7 +419,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   _efield('名称', name, tb.Tag.new, hint: '可选'),
                   const SizedBox(height: 14),
-                  _efield('服务器地址', url, tb.World.new),
+                  _efield('服务器地址（备用地址可换行或逗号分隔）', url, tb.World.new, multiline: true),
                   Padding(
                     padding: const EdgeInsets.only(top: 6, left: 4, right: 4),
                     child: Text('示例: 100.64.0.1:9131 或 https://gateway.example.com', textDirection: TextDirection.ltr,
@@ -451,7 +461,7 @@ class _ConnectionEditorPageState extends State<ConnectionEditorPage> {
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => setState(() {
-                            allowHttpFor = Connections.normalizeUrl(url.text);
+                            allowHttpFor = parseRoutes(url.text).firstOrNull;
                             error = null;
                           }),
                           child: Padding(
