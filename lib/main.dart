@@ -29,7 +29,6 @@ import 'glass.dart';
 import 'img_cache.dart';
 import 'img_compress.dart';
 import 'notify.dart';
-import 'voice_call.dart';
 import 'ui/qr_scan.dart';
 import 'background_connection.dart';
 import 'store.dart';
@@ -790,9 +789,6 @@ Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
 Future<void> showSessionMenu(BuildContext context, HermesStore store) async {
   final pick = await showDSheet<String>(context, (c) => _SessionMenuPanel());
   if (pick == null || !context.mounted) return;
-  if (pick == 'call') {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VoiceCallPage(store: store)));
-  }
   if (pick == 'rename') await renameSessionFlow(context, store);
   if (pick == 'close') await closeSessionFlow(context, store);
 }
@@ -840,7 +836,6 @@ class _SessionMenuPanel extends StatelessWidget {
                 decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
               ),
             ),
-            row(tb.Phone.new, '语音通话', 'call', D.fg),
             row(tb.Pencil.new, '修改会话标题', 'rename', D.fg),
             row(tb.CircleX.new, '关闭此会话', 'close', D.danger),
           ]),
