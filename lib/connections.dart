@@ -6,8 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// One saved gateway (server) the app can talk to.
 class Conn {
-  Conn({required this.id, required this.name, required this.url, required this.user, required this.pass, List<String> urls = const []})
-      : urls = [...urls];
+  Conn({required this.id, required this.name, required this.url, required this.user, required this.pass});
 
   final String id;
   String name;
@@ -15,88 +14,12 @@ class Conn {
   String user;
   String pass;
 
-  /// Extra addresses tried in order when [url] is unreachable (LAN / Tailscale
-  /// / public tunnel), so leaving the house does not need a manual switch.
-  final List<String> urls;
-
   Map<String, dynamic> indexEntry() => {
         'id': id,
         'name': name,
         'url': url,
         'user': user,
-        if (urls.isNotEmpty) 'urls': urls,
       };
-}
-
-/// A gateway draft decoded from a pasted pairing invite.
-class InviteDraft {
-  InviteDraft({required this.name, required this.urls, required this.user});
-  final String name;
-  final List<String> urls;
-  final String user;
-}
-
-/// Splits a multi-route address field (newlines, commas, spaces, semicolons)
-/// into normalized base URLs.
-List<String> parseRoutes(String raw) => raw
-    .split(RegExp(r'[\s,，;；]+'))
-    .map((s) => s.trim())
-    .where((s) => s.isNotEmpty)
-    .map(Connections.normalizeUrl)
-    .toList();
-
-/// Parses a pasted invite: `hermes://pair?payload=<base64url json>` or the bare
-/// JSON object `{"hermes":3,"name":"…","urls":[…],"user":"…"}`. `endpoints`
-/// entries may be strings or objects carrying `url` / `api.url`.
-InviteDraft? parseInvite(String raw) {
-  var s = raw.trim();
-  if (s.isEmpty) return null;
-  if (s.startsWith('hermes://')) {
-    final u = Uri.tryParse(s);
-    final p = u?.queryParameters['payload'];
-    if (p == null || p.isEmpty) return null;
-    try {
-      s = utf8.decode(base64Url.decode(base64Url.normalize(p)));
-    } catch (_) {
-      return null;
-    }
-  }
-  if (!s.startsWith('{')) return null;
-  try {
-    final j = jsonDecode(s);
-    if (j is! Map) return null;
-    final urls = <String>[];
-    void add(dynamic v) {
-      if (v is String && v.trim().isNotEmpty) urls.add(v.trim());
-    }
-
-    add(j['url']);
-    final list = j['urls'];
-    if (list is List) list.forEach(add);
-    final eps = j['endpoints'];
-    if (eps is List) {
-      for (final e in eps) {
-        if (e is String) {
-          add(e);
-        } else if (e is Map) {
-          add(e['url']);
-          final api = e['api'];
-          if (api is String) add(api);
-          if (api is Map) add(api['url'] ?? api['base_url']);
-        }
-      }
-    }
-    if (urls.isEmpty) return null;
-    final seen = <String>{};
-    final out = [for (final u in urls) if (seen.add(u)) u];
-    return InviteDraft(
-      name: '${j['name'] ?? j['host'] ?? ''}',
-      urls: out,
-      user: '${j['user'] ?? j['username'] ?? ''}',
-    );
-  } catch (_) {
-    return null;
-  }
 }
 
 /// Key-value seam: the app uses the platform keychain; widget tests inject a
@@ -185,14 +108,12 @@ class Connections {
         if (e is! Map) continue;
         final id = '${e['id'] ?? ''}';
         if (id.isEmpty) continue;
-        final extra = e['urls'] is List ? (e['urls'] as List).map((x) => '$x').where((x) => x.isNotEmpty).toList() : <String>[];
         out.add(Conn(
           id: id,
           name: '${e['name'] ?? ''}',
           url: '${e['url'] ?? ''}',
           user: '${e['user'] ?? ''}',
           pass: await kv.read(_pk(id, 'pass')) ?? '',
-          urls: extra,
         ));
       }
       return out;

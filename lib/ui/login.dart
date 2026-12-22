@@ -129,30 +129,11 @@ class _LoginPageState extends State<LoginPage> {
         ),
       ]);
 
-  /// Opens the camera scanner and fills the fields from a gateway invite.
-  Future<void> _scan() async {
-    final raw = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
-    if (!mounted || raw == null) return;
-    final inv = parseInvite(raw);
-    if (inv == null) {
-      setState(() => error = '这个二维码不是网关邀请（需要 hermes://pair 或 JSON）');
-      return;
-    }
-    setState(() {
-      url.text = inv.urls.join('\n');
-      if (inv.user.isNotEmpty) user.text = inv.user;
-      error = null;
-    });
-    DFeedback.show(context, '已导入 ${inv.urls.length} 个地址，请输入密码后登录');
-  }
-
   /// The current error is only the plain-http warning: offer the opt-in.
   bool get _cleartextError {
-    final routes = parseRoutes(url.text);
-    return routes.any((r) {
-      final bad = Connections.cleartextProblem(r);
-      return bad != null && bad == error && allowHttpFor != r;
-    });
+    final base = Connections.normalizeUrl(url.text);
+    final bad = Connections.cleartextProblem(base);
+    return bad != null && bad == error && allowHttpFor != base;
   }
 
   Future<void> submit({String? of}) async {
@@ -173,49 +154,19 @@ class _LoginPageState extends State<LoginPage> {
         return;
       }
     }
-    // A pasted invite fills the address/user fields instead of being dialled.
-    final inv = parseInvite(url.text);
-    if (inv != null) {
-      url.text = inv.urls.join('\n');
-      if (inv.user.isNotEmpty) user.text = inv.user;
+    final base = Connections.normalizeUrl(url.text);
+    final bad = Connections.cleartextProblem(base);
+    if (bad != null && allowHttpFor != base) {
       if (mounted) {
         setState(() {
           busy = false;
           usingId = null;
-          error = null;
-        });
-        DFeedback.show(context, '已导入 ${inv.urls.length} 个地址，请输入密码后登录');
-      }
-      return;
-    }
-    final routes = parseRoutes(url.text);
-    if (routes.isEmpty) {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          usingId = null;
-          error = '请输入服务器地址';
+          error = bad;
         });
       }
       return;
     }
-    final base = routes.first;
-    for (final r in routes) {
-      final bad = Connections.cleartextProblem(r);
-      if (bad != null && allowHttpFor != r) {
-        if (mounted) {
-          setState(() {
-            busy = false;
-            usingId = null;
-            error = bad;
-          });
-        }
-        return;
-      }
-    }
-    final a = HermesApi(base, user.text.trim(), pass.text)
-      ..connId = of ?? usingId
-      ..altUrls = routes.skip(1).toList();
+    final a = HermesApi(base, user.text.trim(), pass.text)..connId = of ?? usingId;
     try {
       await a.login();
       await a.ticket(); // prove the WS leg, not just HTTP
@@ -260,24 +211,8 @@ class _LoginPageState extends State<LoginPage> {
                                 tint: G.panelTint,
           panel: true,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  _field('服务器地址（备用地址可换行或逗号分隔）', url, tb.World.new),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: busy ? null : _scan,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 6, bottom: 2),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          ic(tb.Qrcode.new, size: 15, color: D.accent),
-                          const SizedBox(width: 6),
-                          Text('扫一扫导入邀请', textDirection: dDirOf('扫一扫导入邀请'),
-                              style: txt(12.5, color: D.accent, weight: FontWeight.w600)),
-                        ]),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
+                  _field('服务器地址', url, tb.World.new),
+                  const SizedBox(height: 14),
                   _field('用户名', user, tb.User.new),
                   const SizedBox(height: 14),
                   _field('密码', pass, tb.Lock.new, obscure: true, onSubmitted: (_) => submit()),
@@ -300,7 +235,7 @@ class _LoginPageState extends State<LoginPage> {
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => setState(() {
-                          allowHttpFor = parseRoutes(url.text).firstOrNull;
+                          allowHttpFor = Connections.normalizeUrl(url.text);
                           error = null;
                         }),
                         child: Padding(

@@ -29,7 +29,6 @@ import 'glass.dart';
 import 'img_cache.dart';
 import 'img_compress.dart';
 import 'notify.dart';
-import 'ui/qr_scan.dart';
 import 'background_connection.dart';
 import 'store.dart';
 

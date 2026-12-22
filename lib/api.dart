@@ -51,20 +51,6 @@ class HermesApi {
   /// existing name, or falls back to the host for a brand-new gateway).
   String? connName;
 
-  /// Extra base URLs tried in order when [baseUrl] is unreachable.
-  List<String> altUrls = [];
-
-  List<String> get routes => [baseUrl, ...altUrls];
-
-  /// Move the current route to the back and try the next one. False when no
-  /// other route is saved.
-  bool rotateRoute() {
-    if (altUrls.isEmpty) return false;
-    altUrls.add(baseUrl);
-    baseUrl = altUrls.removeAt(0);
-    return true;
-  }
-
   static const _store = FlutterSecureStorage();
   static const _timeout = Duration(seconds: 20);
 
@@ -76,9 +62,7 @@ class HermesApi {
     final a = HermesApi(url, user, pass, await _store.read(key: 'cookie') ?? '');
     try {
       final adopted = await Connections.instance.adoptLegacy();
-      final active = adopted ?? await Connections.instance.active();
-      a.connId = active?.id;
-      if (active != null && active.url == a.baseUrl) a.altUrls = [...active.urls];
+      a.connId = adopted?.id ?? (await Connections.instance.active())?.id;
     } catch (e) { AppLog.i.write('api.restore', e); }
     return a;
   }
@@ -99,7 +83,6 @@ class HermesApi {
         url: baseUrl,
         user: user,
         pass: pass,
-        urls: altUrls.where((u) => u != baseUrl).toList(),
       );
       await s.upsert(c);
       await s.setActive(c.id);
@@ -389,7 +372,6 @@ class Gateway extends ChangeNotifier {
   final _random = Random();
   Timer? _retryTimer;
   bool _everConnected = false;
-  int _routeTries = 0;
   Completer<void>? _connecting;
   Timer? _connectTimer;
 
@@ -404,7 +386,6 @@ class Gateway extends ChangeNotifier {
     if (_connecting != null) return _connecting!.future;
     _retryTimer?.cancel();
     _retryTimer = null;
-    _routeTries = 0;
     // Install the flight before notifying listeners (which may call connect).
     final done = Completer<void>();
     _connecting = done;
@@ -441,12 +422,6 @@ class Gateway extends ChangeNotifier {
       );
     } catch (_) {
       // Network exceptions may include the ticket URL; never publish them.
-      // Another saved route (LAN / Tailscale / public) may still be reachable.
-      if (_current(generation) && _routeTries < api.routes.length - 1 && api.rotateRoute()) {
-        _routeTries++;
-        unawaited(_open(generation));
-        return;
-      }
       _onDone(generation);
     }
   }
