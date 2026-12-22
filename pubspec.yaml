@@ -54,6 +54,7 @@ dependencies:
   crypto: ^3.0.8
   image: ^4.13.1
   flutter_tts: ^4.2.5
+  mobile_scanner: ^7.5.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

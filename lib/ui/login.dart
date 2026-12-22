@@ -129,6 +129,23 @@ class _LoginPageState extends State<LoginPage> {
         ),
       ]);
 
+  /// Opens the camera scanner and fills the fields from a gateway invite.
+  Future<void> _scan() async {
+    final raw = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const QrScanPage()));
+    if (!mounted || raw == null) return;
+    final inv = parseInvite(raw);
+    if (inv == null) {
+      setState(() => error = '这个二维码不是网关邀请（需要 hermes://pair 或 JSON）');
+      return;
+    }
+    setState(() {
+      url.text = inv.urls.join('\n');
+      if (inv.user.isNotEmpty) user.text = inv.user;
+      error = null;
+    });
+    DFeedback.show(context, '已导入 ${inv.urls.length} 个地址，请输入密码后登录');
+  }
+
   /// The current error is only the plain-http warning: offer the opt-in.
   bool get _cleartextError {
     final routes = parseRoutes(url.text);
@@ -244,7 +261,23 @@ class _LoginPageState extends State<LoginPage> {
           panel: true,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   _field('服务器地址（备用地址可换行或逗号分隔）', url, tb.World.new),
-                  const SizedBox(height: 14),
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: busy ? null : _scan,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6, bottom: 2),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          ic(tb.Qrcode.new, size: 15, color: D.accent),
+                          const SizedBox(width: 6),
+                          Text('扫一扫导入邀请', textDirection: dDirOf('扫一扫导入邀请'),
+                              style: txt(12.5, color: D.accent, weight: FontWeight.w600)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   _field('用户名', user, tb.User.new),
                   const SizedBox(height: 14),
                   _field('密码', pass, tb.Lock.new, obscure: true, onSubmitted: (_) => submit()),
