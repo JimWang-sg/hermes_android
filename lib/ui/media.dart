@@ -26,7 +26,22 @@ class AttachChip extends StatelessWidget {
                   Container(
                     color: Colors.black.withValues(alpha: 0.45),
                     child: Center(
-                        child: RepaintBoundary(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.8, color: D.fg)))),
+                      child: RepaintBoundary(
+                        child: a.progress == null
+                            ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 1.8, color: D.fg))
+                            : SizedBox(
+                                width: 30,
+                                height: 30,
+                                child: Stack(fit: StackFit.expand, children: [
+                                  CircularProgressIndicator(
+                                      value: a.progress, strokeWidth: 2.2, color: D.fg, backgroundColor: Colors.white24),
+                                  Center(
+                                      child: Text('${(a.progress! * 100).round()}',
+                                          style: txt(9.5, color: D.fg, weight: FontWeight.w700))),
+                                ]),
+                              ),
+                      ),
+                    ),
                   ),
               ]),
             ),
@@ -62,7 +77,12 @@ class AttachChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(D.rSm),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
         a.uploading
-            ? RepaintBoundary(child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.6, color: D.accent)))
+            ? RepaintBoundary(
+                child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        value: a.progress, strokeWidth: 1.8, color: D.accent, backgroundColor: D.borderSoft)))
             : Tooltip(
                 message: a.error == null ? a.name : '上传失败，点此重试：${a.error}',
                 child: ic(a.error == null ? _fileIcon(a.name) : tb.AlertCircle.new,
@@ -71,8 +91,27 @@ class AttachChip extends StatelessWidget {
         const SizedBox(width: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 150),
-          child: Text(a.name,
-              maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: txt(12.5)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(a.name,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, textDirection: TextDirection.ltr, style: txt(12.5)),
+              if (a.uploading && a.progress != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    SizedBox(
+                        width: 64,
+                        height: 3,
+                        child: LinearProgressIndicator(
+                            value: a.progress, minHeight: 3, backgroundColor: D.borderSoft, color: D.accent)),
+                    const SizedBox(width: 6),
+                    Text('${(a.progress! * 100).round()}%', style: txt(10.5, color: D.muted)),
+                  ]),
+                ),
+            ],
+          ),
         ),
         const SizedBox(width: 2),
         DIconBtn(icon: tb.X.new, size: 28, onPressed: () => onRemove(a)),

@@ -752,18 +752,6 @@ Color linkColor(LinkState st) => switch (st) {
       LinkState.offline => D.danger,
     };
 
-/// Rename flow shared by the "更多" menu.
-Future<void> renameSessionFlow(BuildContext context, HermesStore store) async {
-  final id = store.storedId;
-  if (id == null) return;
-  await showDDialog<bool>(
-      context,
-      (c) => _RenameSessionDialog(
-            initial: store.title,
-            onRename: (t) => store.renameSession(id, t),
-          ));
-}
-
 /// Close-session flow shared by the "更多" menu.
 Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
   final ok = await showDDialog<bool>(
@@ -784,11 +772,10 @@ Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
   if (ok == true) unawaited(store.closeSession());
 }
 
-/// "更多" menu: rename + close, in one sheet instead of two header buttons.
+/// "更多" menu: close only — renaming lives in the drawer's session list.
 Future<void> showSessionMenu(BuildContext context, HermesStore store) async {
   final pick = await showDSheet<String>(context, (c) => _SessionMenuPanel());
   if (pick == null || !context.mounted) return;
-  if (pick == 'rename') await renameSessionFlow(context, store);
   if (pick == 'close') await closeSessionFlow(context, store);
 }
 
@@ -835,7 +822,6 @@ class _SessionMenuPanel extends StatelessWidget {
                 decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
               ),
             ),
-            row(tb.Pencil.new, '修改会话标题', 'rename', D.fg),
             row(tb.CircleX.new, '关闭此会话', 'close', D.danger),
           ]),
         ),

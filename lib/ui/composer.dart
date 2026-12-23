@@ -155,6 +155,16 @@ class _ComposerState extends State<Composer> {
         _say('${f.name} 超过 1 GB');
         continue;
       }
+      final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
+      final isImage = const {'png', 'jpg', 'jpeg', 'webp', 'gif', 'heic', 'bmp'}.contains(ext);
+      final path = f.path;
+      // Only images are read into memory (for the thumbnail / compression);
+      // every other file streams from disk to the gateway's staging route, so a
+      // 1 GB pick neither blocks the UI nor blows up the heap.
+      if (!isImage && path != null) {
+        unawaited(widget.store.attachPath(f.name, path, size: len));
+        continue;
+      }
       final raw = await f.readAsBytes();
       // Camera photos are several MB; shrink them before the base64 upload.
       final small = await compressImageBytes(raw);

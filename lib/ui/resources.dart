@@ -145,6 +145,14 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
   int _statGen = 0;
   List<String> _recent = const [];
 
+  // Upload progress banner: which file of how many, its name, bytes sent/total.
+  int _upIndex = 0;
+  int _upCount = 0;
+  String _upName = '';
+  int _upSent = 0;
+  int _upTotal = 0;
+  DateTime _upTick = DateTime.now();
+
   static const _recentKey = 'res.recent';
 
   @override
@@ -394,6 +402,7 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
             _rootsBar(),
             _crumbBar(),
             _searchBar(),
+            if (_upCount > 0) _uploadBanner(),
             Expanded(child: _body()),
             if (_picked.isNotEmpty) _actionBar(),
           ]),
@@ -596,19 +605,57 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
     if (files.isEmpty) return;
     var okCount = 0;
     String? lastErr;
-    for (final f in files) {
+    for (var i = 0; i < files.length; i++) {
+      final f = files[i];
+      if (mounted) {
+        setState(() {
+          _upCount = files.length;
+          _upIndex = i + 1;
+          _upName = f.name;
+          _upSent = 0;
+          _upTotal = 0;
+        });
+      }
       try {
-        final raw = await f.readAsBytes();
-        if (raw.length > 1024 * 1024 * 1024) {
+        final len = await f.length() ?? 0;
+        if (len > 1024 * 1024 * 1024) {
           lastErr = '${f.name} 超过 1 GB';
           continue;
         }
-        final small = await compressImageBytes(raw);
-        await api.fsUpload(_joinPath(_dir, f.name), small ?? raw, mime: _mimeOfName(f.name), overwrite: true);
+        final target = _joinPath(_dir, f.name);
+        final mime = _mimeOfName(f.name);
+        void onProgress(int sent, int total) {
+          if (!mounted) return;
+          final now = DateTime.now();
+          if (now.difference(_upTick).inMilliseconds < 120 && sent < total) return;
+          _upTick = now;
+          setState(() {
+            _upSent = sent;
+            _upTotal = total;
+          });
+        }
+
+        // Images are read into memory anyway (compression); everything else
+        // streams from the phone to the gateway in chunks with progress.
+        if (mime.startsWith('image/') || f.path == null) {
+          final raw = await f.readAsBytes();
+          final small = await compressImageBytes(raw);
+          await api.fsUpload(target, small ?? raw, mime: mime, overwrite: true);
+        } else {
+          await api.fsUploadStream(target,
+              open: f.readAsByteStream, length: len, filename: f.name, overwrite: true, onProgress: onProgress);
+        }
         okCount++;
       } catch (e) {
         lastErr = '${f.name}：$e';
       }
+    }
+    if (mounted) {
+      setState(() {
+        _upCount = 0;
+        _upSent = 0;
+        _upTotal = 0;
+      });
     }
     if (!mounted) return;
     if (okCount > 0) {
@@ -616,6 +663,36 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
       unawaited(_reload());
     }
     if (lastErr != null) DFeedback.show(context, '上传失败 $lastErr');
+  }
+
+  Widget _uploadBanner() {
+    final p = _upTotal > 0 ? (_upSent / _upTotal).clamp(0.0, 1.0) : null;
+    final pct = p == null ? '' : ' ${(p * 100).round()}%';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: DGlass(
+        pad: const EdgeInsets.fromLTRB(12, 8, 12, 9),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            ic(tb.Upload.new, size: 14, color: D.accent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text('正在上传 $_upIndex/$_upCount · $_upName$pct',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: dDirOf(_upName),
+                  style: txt(12, color: D.fg)),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+                value: p, minHeight: 3, backgroundColor: D.surfaceHi, color: D.accent),
+          ),
+        ]),
+      ),
+    );
   }
 
   /// Directory-level actions: create a folder, upload a file from the phone.

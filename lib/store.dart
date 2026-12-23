@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -137,7 +138,8 @@ class ModelOption {
 }
 
 class Attachment {
-  Attachment(this.name, this.isImage, {this.ref = '', this.path = '', this.sessionId, this.bytes = const []});
+  Attachment(this.name, this.isImage,
+      {this.ref = '', this.path = '', this.sessionId, this.bytes = const [], this.localPath, this.total = 0});
   final String? sessionId;
   List<int> bytes;
   String? error;
@@ -146,6 +148,15 @@ class Attachment {
   String ref; // explicit @image: or @file: reference
   String path; // absolute server path, also used by visible cards
   bool uploading = true;
+
+  /// Phone-local file streamed to the gateway (null for byte/reference attachments).
+  String? localPath;
+
+  /// Upload progress in bytes; [total] is 0 while the size is unknown.
+  int total;
+  int sent = 0;
+
+  double? get progress => total > 0 ? (sent / total).clamp(0.0, 1.0) : null;
 }
 
 /// A send or steer the gateway refused. Kept (instead of flashing a toast) so
@@ -1331,6 +1342,17 @@ class HermesStore extends ChangeNotifier {
     await _upload(a);
   }
 
+  /// Puts a file picked on the phone into the draft without loading it into
+  /// memory: [_upload] streams it from disk to the gateway's staging route and
+  /// redeems the receipt with `file.attach`, reporting progress as it goes.
+  Future<void> attachPath(String name, String path, {int size = 0}) async {
+    final sessionId = sid;
+    if (sessionId == null) return;
+    final a = Attachment(name, false, sessionId: sessionId, localPath: path, total: size);
+    attachments.add(a);
+    await _upload(a);
+  }
+
   /// Put an existing file on the gateway into the draft as a reference, with no
   /// upload: the turn carries `@file:<path>` / `@image:<path>` directly. Returns
   /// false when there is no open session or the file is already attached.
@@ -1352,14 +1374,49 @@ class HermesStore extends ChangeNotifier {
   Future<void> _upload(Attachment a) async {
     a.uploading = true;
     a.error = null;
+    a.sent = 0;
     notifyListeners();
+    var lastTick = DateTime.now();
+    void onProgress(int sent, int total) {
+      a.sent = sent;
+      a.total = total;
+      final now = DateTime.now();
+      // The chip only needs a few repaints a second; the API layer already
+      // throttles to ~10 Hz, this keeps whole-page rebuilds cheap.
+      if (now.difference(lastTick).inMilliseconds >= 150 || sent >= total) {
+        lastTick = now;
+        notifyListeners();
+      }
+    }
+
     try {
-      final ext = a.name.split('.').last.toLowerCase();
-      final r = await gw.call('file.attach', {
-        'session_id': a.sessionId,
-        'data_url': 'data:${_mimeOf(ext)};base64,${base64Encode(a.bytes)}',
-        'name': a.name,
-      }, const Duration(seconds: 120));
+      dynamic r;
+      final localPath = a.localPath;
+      if (localPath != null) {
+        // Stream the file from disk: a 1 GB attachment never becomes one
+        // in-memory base64 WebSocket frame (the old path froze the UI and OOMed).
+        final file = File(localPath);
+        final length = a.total > 0 ? a.total : await file.length();
+        a.total = length;
+        final staged = await gw.api.chatFileUpload(
+          open: file.openRead,
+          length: length,
+          filename: a.name,
+          onProgress: onProgress,
+        );
+        r = await gw.call('file.attach', {
+          'session_id': a.sessionId,
+          'name': a.name,
+          'staged_upload': staged['staged_upload'],
+        }, const Duration(seconds: 300));
+      } else {
+        final ext = a.name.split('.').last.toLowerCase();
+        r = await gw.call('file.attach', {
+          'session_id': a.sessionId,
+          'data_url': 'data:${_mimeOf(ext)};base64,${base64Encode(a.bytes)}',
+          'name': a.name,
+        }, const Duration(seconds: 120));
+      }
       if (r is! Map || r['attached'] == false) throw '文件被拒绝';
       a.path = '${r['path'] ?? ''}';
       if (a.path.isEmpty) throw '服务器没有返回文件路径';

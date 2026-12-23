@@ -128,7 +128,11 @@ class HermesApi {
     final re = RegExp(r'(hermes_session_\w+)=("[^"]*"|[^;,\s]*)');
     cookie = re.allMatches(raw).map((m) => '${m[1]}=${m[2]}').join('; ');
     if (cookie.isEmpty) throw AuthError('服务器没有返回登录会话。');
-    await _store.write(key: 'cookie', value: cookie);
+    try {
+      await _store.write(key: 'cookie', value: cookie);
+    } catch (_) {
+      // Secure storage unavailable (widget tests): the in-memory cookie works.
+    }
   }
 
   Future<http.Response> _postAuthed(String path, Object body) async {
@@ -207,13 +211,109 @@ class HermesApi {
     if (r.statusCode != 200) throw _fsErr(r, '删除失败');
   }
 
-  /// Write bytes to a host path (base64 data URL, the gateway's JSON upload).
-  Future<void> fsUpload(String path, List<int> bytes, {String mime = 'application/octet-stream', bool overwrite = false}) async {
-    final r = await _postAuthed('/api/files/upload', {
-      'path': path,
-      'data_url': 'data:$mime;base64,${base64Encode(bytes)}',
-      'overwrite': overwrite,
-    });
+  /// Multipart part headers are latin1 and strict HTTP parsers reject non-ASCII
+  /// bytes there, so the part carries an ASCII-only name; the original name
+  /// travels as a UTF-8 form field or the `file.attach` `name` param.
+  static String _asciiName(String name) {
+    final base = name.split('/').last.split('\\').last.replaceAll(RegExp(r'[^\x20-\x7e]+'), '_').trim();
+    return base.isEmpty || base == '_' ? 'attachment' : base;
+  }
+
+  /// One multipart/form-data upload whose body streams from [open], so a large
+  /// file never sits in memory as one base64 string. [open] is called once per
+  /// attempt (a 401 re-login resends a fresh stream); [onProgress] receives
+  /// cumulative bytes handed to the socket, throttled to ~10 Hz.
+  Future<http.Response> _uploadAuthed(
+    String path, {
+    required String filename,
+    required int length,
+    required Stream<List<int>> Function() open,
+    Map<String, String> fields = const {},
+    void Function(int sent, int total)? onProgress,
+    Duration timeout = const Duration(hours: 2),
+  }) async {
+    Future<http.Response> attempt() async {
+      var sent = 0;
+      var lastTick = 0;
+      final counted = open().transform(StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (data, sink) {
+          sent += data.length;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (onProgress != null && (now - lastTick >= 100 || sent >= length)) {
+            lastTick = now;
+            onProgress(sent, length);
+          }
+          sink.add(data);
+        },
+      ));
+      final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'))
+        ..headers['Cookie'] = cookie
+        ..fields.addAll(fields)
+        ..files.add(http.MultipartFile('file', http.ByteStream(counted), length, filename: _asciiName(filename)));
+      final client = http.Client();
+      try {
+        final resp = await client.send(req).timeout(timeout);
+        return await http.Response.fromStream(resp).timeout(timeout);
+      } finally {
+        client.close();
+      }
+    }
+
+    var r = await attempt();
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      await login();
+      r = await attempt();
+    }
+    return r;
+  }
+
+  /// Stage a chat attachment over HTTP (`POST /api/chat/file-upload`): the body
+  /// streams from [open], and the returned `staged_upload` receipt is what the
+  /// `file.attach` RPC redeems — no base64 frame over the WebSocket.
+  Future<Map<String, dynamic>> chatFileUpload({
+    required Stream<List<int>> Function() open,
+    required int length,
+    required String filename,
+    String? profile,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final r = await _uploadAuthed('/api/chat/file-upload',
+        filename: filename,
+        length: length,
+        open: open,
+        fields: {if (profile != null && profile.isNotEmpty) 'profile': profile},
+        onProgress: onProgress);
+    if (r.statusCode != 200) throw _fsErr(r, '上传失败');
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    if (j is! Map || j['path'] == null) throw _fsErr(r, '上传失败');
+    return Map<String, dynamic>.from(j);
+  }
+
+  /// Write bytes to a host path (multipart stream route, no base64 copy).
+  Future<void> fsUpload(String path, List<int> bytes, {String mime = 'application/octet-stream', bool overwrite = false}) =>
+      fsUploadStream(path,
+          open: () => Stream<List<int>>.value(bytes),
+          length: bytes.length,
+          filename: path.split('/').last,
+          overwrite: overwrite);
+
+  /// Write a stream to a host path over the multipart route
+  /// (`POST /api/files/upload-stream`): constant memory on both ends, with
+  /// progress. [open] is called once per attempt.
+  Future<void> fsUploadStream(
+    String path, {
+    required Stream<List<int>> Function() open,
+    required int length,
+    required String filename,
+    bool overwrite = false,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final r = await _uploadAuthed('/api/files/upload-stream',
+        filename: filename,
+        length: length,
+        open: open,
+        fields: {'path': path, 'overwrite': overwrite ? 'true' : 'false'},
+        onProgress: onProgress);
     if (r.statusCode != 200) throw _fsErr(r, '上传失败');
   }
 
