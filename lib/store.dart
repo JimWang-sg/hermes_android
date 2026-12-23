@@ -348,6 +348,7 @@ class HermesStore extends ChangeNotifier {
       refreshSessions();
       refreshActive();
       refreshBots();
+      _reloadIfBlank();
       var botsTick = 0;
       _botsTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
         botsTick++;
@@ -367,6 +368,15 @@ class HermesStore extends ChangeNotifier {
       if (commands.isEmpty) loadCatalog();
     }
     notifyListeners();
+  }
+
+  /// A chat opened while the link was down or the login had expired keeps an
+  /// empty transcript: live frames still arrive (steps, status) but the history
+  /// never does. Once the link is back, re-open such a session so it loads.
+  void _reloadIfBlank() {
+    final id = storedId;
+    if (id == null || opening || _loading || items.isNotEmpty) return;
+    openSession(SessionRow(id, title, '', 0, 0, profile: _sessionProfiles[id]));
   }
 
   void _flash(String msg) {
@@ -586,6 +596,8 @@ class HermesStore extends ChangeNotifier {
 
   final _views = <String, _SessionView>{};
   int _openGen = 0;
+  /// Consecutive blank-transcript retries for the current open (bounded).
+  int _openRetries = 0;
   bool _loading = false;
   final _held = <Map<String, dynamic>>[];
   Future<void>? _openFuture;
@@ -787,6 +799,7 @@ class HermesStore extends ChangeNotifier {
       for (final q in (r['open_requests'] as List? ?? const [])) {
         pending = PendingRequest(q['id'] as Object, '${q['method']}', Map<String, dynamic>.from(q['params'] as Map));
       }
+      _openRetries = 0;
       opening = false;
       _loading = false;
       final held = List.of(_held);
@@ -798,7 +811,18 @@ class HermesStore extends ChangeNotifier {
       unawaited(refreshBackground());
     } catch (e) {
       AppLog.i.write('open_session', e);
-      if (gen == _openGen) _flash('无法打开会话：$e');
+      if (gen == _openGen) {
+        _flash('无法打开会话：$e');
+        // A transient failure (a login that had just expired, a hiccup) leaves
+        // the chat blank; retry a few times while the link is up. A dropped
+        // link is covered by _onLink -> _reloadIfBlank.
+        if (items.isEmpty && gw.state == LinkState.connected && _openRetries < 3) {
+          _openRetries++;
+          Future<void>.delayed(const Duration(seconds: 2), () {
+            if (gen == _openGen && gw.state == LinkState.connected) _reloadIfBlank();
+          });
+        }
+      }
     } finally {
       if (gen == _openGen) {
         opening = false;
@@ -1987,7 +2011,7 @@ class HermesStore extends ChangeNotifier {
     if (type == 'client.reconnected') {
       final row = storedId;
       if (row != null) {
-        openSession(SessionRow(row, title, '', 0, 0));
+        openSession(SessionRow(row, title, '', 0, 0, profile: _sessionProfiles[row]));
       }
       return;
     }
