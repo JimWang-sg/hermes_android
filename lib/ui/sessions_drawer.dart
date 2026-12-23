@@ -615,8 +615,6 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 if (widget.onConnections != null)
                   footerBtn(tb.Server2.new, '网关与连接', widget.onConnections!, value: _connName),
                   footerBtn(tb.Settings.new, '设置', () => unawaited(openSettings(context))),
-                footerBtn(tb.HelpCircle.new, '关于', () =>
-                    showDDialog(context, (c) => ReleaseInfoDialog(baseUrl: widget.store.gw.api.baseUrl))),
                 ValueListenableBuilder<bool>(
                   valueListenable: themeLight,
                   builder: (_, light, __) => footerBtn(
