@@ -599,8 +599,8 @@ class _ResourcesPageState extends State<ResourcesPage> with WidgetsBindingObserv
     for (final f in files) {
       try {
         final raw = await f.readAsBytes();
-        if (raw.length > 25 * 1024 * 1024) {
-          lastErr = '${f.name} 超过 25 MB';
+        if (raw.length > 1024 * 1024 * 1024) {
+          lastErr = '${f.name} 超过 1 GB';
           continue;
         }
         final small = await compressImageBytes(raw);

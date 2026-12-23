@@ -151,8 +151,8 @@ class _ComposerState extends State<Composer> {
     }
     for (final f in files) {
       final len = await f.length() ?? 0;
-      if (len > 25 * 1024 * 1024) {
-        _say('${f.name} 超过 25 MB');
+      if (len > 1024 * 1024 * 1024) {
+        _say('${f.name} 超过 1 GB');
         continue;
       }
       final raw = await f.readAsBytes();
