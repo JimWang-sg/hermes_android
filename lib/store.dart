@@ -99,6 +99,34 @@ class SessionRow {
       profile: profile, pinned: pinned ?? this.pinned);
 }
 
+/// A session-search hit: the session row plus the matched snippet.
+class SessionSearchHit {
+  SessionSearchHit(this.row, this.snippet, this.role);
+  final SessionRow row;
+  final String snippet;
+  final String role;
+
+  factory SessionSearchHit.fromJson(Map<String, dynamic> m) {
+    final id = '${m['session_id'] ?? m['id'] ?? ''}';
+    final started = (m['session_started'] ?? m['last_active'] ?? 0) as num?;
+    return SessionSearchHit(
+      SessionRow(id, '${m['title'] ?? ''}', '${m['source'] ?? ''}', (started ?? 0).toDouble(),
+          (m['message_count'] as num?)?.toInt() ?? 0,
+          profile: m['profile'] as String?),
+      cleanSnippet('${m['snippet'] ?? ''}'),
+      '${m['role'] ?? ''}',
+    );
+  }
+}
+
+/// FTS snippets wrap the matched words in `>>>`/`<<<` (or `[`/`]`) markers and
+/// collapse newlines — flatten them for display.
+String cleanSnippet(String s) => s
+    .replaceAll('>>>', '')
+    .replaceAll('<<<', '')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
 /// The server's list back-fills pinned rows into every page, so paging can
 /// return the same session twice. Keep the first occurrence, drop repeats.
 List<Map<String, dynamic>> dedupeSessionRows(List<dynamic> rows) {
@@ -379,6 +407,66 @@ class HermesStore extends ChangeNotifier {
     openSession(SessionRow(id, title, '', 0, 0, profile: _sessionProfiles[id]));
   }
 
+  /// Prepend the page of transcript before the loaded one (the REST route
+  /// pages backwards with `before_cursor`).
+  Future<void> loadOlder() async {
+    final id = storedId;
+    final cursor = _olderCursor;
+    if (id == null || cursor == null || loadingOlder || opening) return;
+    final gen = _openGen;
+    loadingOlder = true;
+    notifyListeners();
+    try {
+      final page = await gw.api.sessionMessagesPage(id, profile: _sessionProfiles[id], before: cursor);
+      if (gen != _openGen) return;
+      final older = chatItemsFromRest(page.rows);
+      if (older.isNotEmpty) items.insertAll(0, older);
+      hasMoreOlder = page.hasMore && page.nextCursor != null;
+      _olderCursor = hasMoreOlder ? page.nextCursor : null;
+      olderNotice = null;
+    } catch (e) {
+      AppLog.i.write('load_older', e);
+      if (gen == _openGen) olderNotice = '加载更早消息失败：$e';
+    } finally {
+      if (gen == _openGen) {
+        loadingOlder = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Session search over message content (FTS) — the drawer's local filter
+  /// only sees titles; this finds the chats that mention the term.
+  void searchContent(String q) {
+    _contentDebounce?.cancel();
+    final term = q.trim();
+    _contentQuery = term;
+    if (term.isEmpty) {
+      contentHits.clear();
+      searchingContent = false;
+      notifyListeners();
+      return;
+    }
+    searchingContent = true;
+    notifyListeners();
+    _contentDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final rows = await gw.api.searchSessions(term, limit: 30);
+        if (_disposed || _contentQuery != term) return;
+        contentHits
+          ..clear()
+          ..addAll([for (final r in rows) SessionSearchHit.fromJson(r)]);
+      } catch (e) {
+        AppLog.i.write('search_content', e);
+        if (_contentQuery != term) return;
+        contentHits.clear();
+      }
+      if (_disposed || _contentQuery != term) return;
+      searchingContent = false;
+      notifyListeners();
+    });
+  }
+
   void _flash(String msg) {
     // A call that was in flight while the socket dropped fails only after the
     // link is back: never let that stale "未连接到服务器" land on a live chat.
@@ -598,6 +686,16 @@ class HermesStore extends ChangeNotifier {
   int _openGen = 0;
   /// Consecutive blank-transcript retries for the current open (bounded).
   int _openRetries = 0;
+  /// Older-transcript paging: the cursor for the page before the loaded one.
+  String? _olderCursor;
+  bool hasMoreOlder = false;
+  bool loadingOlder = false;
+  String? olderNotice;
+  /// Message-content search hits (FTS), shown under the drawer's title filter.
+  final contentHits = <SessionSearchHit>[];
+  bool searchingContent = false;
+  String _contentQuery = '';
+  Timer? _contentDebounce;
   bool _loading = false;
   final _held = <Map<String, dynamic>>[];
   Future<void>? _openFuture;
@@ -763,16 +861,17 @@ class HermesStore extends ChangeNotifier {
     notifyListeners();
     try {
       final profile = row.profile ?? _sessionProfiles[row.id];
-      final transcript = gw.api
-          .sessionMessages(row.id, profile: profile)
-          .then<List<Map<String, dynamic>>?>((v) => v, onError: (Object _) => null);
+      final transcript = gw.api.sessionMessagesPage(row.id, profile: profile).then<
+          ({List<Map<String, dynamic>> rows, bool hasMore, String? nextCursor})?>((v) => v,
+          onError: (Object _) => null);
       final r = await gw.call('session.resume', {'session_id': row.id, 'source': 'gui', 'omit_messages': true, 'profile': ?profile},
           const Duration(seconds: 60));
       if (gen != _openGen) return;
       // Live frames from before this snapshot are already in it.
       _held.clear();
-      final rows = await transcript;
+      final page = await transcript;
       if (gen != _openGen) return;
+      final rows = page?.rows;
       final List<ChatItem> next;
       if (rows != null) {
         next = chatItemsFromRest(rows);
@@ -782,6 +881,11 @@ class HermesStore extends ChangeNotifier {
         if (gen != _openGen) return;
         next = chatItemsFromResume(full['messages'] as List?);
       }
+      // The REST page is the latest slice only: remember how to fetch the
+      // page before it (the chat list offers 加载更早消息).
+      hasMoreOlder = page?.hasMore == true && page?.nextCursor != null;
+      _olderCursor = hasMoreOlder ? page?.nextCursor : null;
+      loadingOlder = false;
       final isRunning = r['running'] == true;
       if (isRunning) appendInflight(next, r['inflight']);
       execGen = (r['execution_generation'] as num?)?.toInt();
@@ -2230,6 +2334,7 @@ class HermesStore extends ChangeNotifier {
     _queueRetry?.cancel();
     _bgTimer?.cancel();
     _sessTimer?.cancel();
+    _contentDebounce?.cancel();
     for (final t in _linger.values) {
       t.cancel();
     }

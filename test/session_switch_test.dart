@@ -12,11 +12,15 @@ class FakeApi extends HermesApi {
   bool fail = false;
 
   @override
-  Future<List<Map<String, dynamic>>> sessionMessages(String storedId, {int limit = 300, String? profile}) async {
+  Future<({List<Map<String, dynamic>> rows, bool hasMore, String? nextCursor})> sessionMessagesPage(
+      String storedId,
+      {int limit = 300,
+      String? profile,
+      String? before}) async {
     fetches++;
     lastProfile = profile;
     if (fail) throw 'no route';
-    return transcripts[storedId] ?? [];
+    return (rows: transcripts[storedId] ?? [], hasMore: false, nextCursor: null);
   }
 }
 

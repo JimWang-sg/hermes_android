@@ -262,6 +262,11 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             b.name.toLowerCase().contains(q.toLowerCase()) ||
             b.preview.toLowerCase().contains(q.toLowerCase()))
         .toList();
+    // Message-content hits (server FTS) whose session the title filter did not
+    // already list: shown under a 消息内容 header.
+    final hits = q.trim().isEmpty
+        ? const <SessionSearchHit>[]
+        : store.contentHits.where((h) => !rows.any((r) => r.id == h.row.id)).toList();
 
     Widget tabBtn(String label, IconCtor icon, bool on, VoidCallback onTap) => Expanded(
           child: Material(
@@ -322,6 +327,39 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       FocusManager.instance.primaryFocus?.unfocus();
       Navigator.of(context).pop();
       store.openSession(r);
+    }
+
+    /// A message-content search hit: the session's title, then the matched
+    /// snippet from its transcript.
+    Widget hitTile(SessionSearchHit h) {
+      final r = h.row;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(D.rMd),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(D.rMd),
+            onTap: () => open(r),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 12, 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(r.title.isEmpty ? '未命名会话' : r.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: _dirOf(r.title),
+                    style: txt(13.5, weight: FontWeight.w500, height: 1.3)),
+                const SizedBox(height: 2),
+                Text(h.snippet,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: _dirOf(h.snippet),
+                    style: txt(12, color: D.muted, height: 1.35)),
+              ]),
+            ),
+          ),
+        ),
+      );
     }
 
     /// Plain text row: title, then source and time. Only the open session is
@@ -526,7 +564,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
-                        onChanged: (v) => setState(() => q = v),
+                        onChanged: (v) {
+                          setState(() => q = v);
+                          store.searchContent(v);
+                        },
                         style: txt(14),
                         cursorColor: D.accent,
                         decoration: InputDecoration(
@@ -565,7 +606,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   : store.loadingSessions && store.sessions.isEmpty
                   ? Center(child: CircularProgressIndicator(color: kPrimary))
                   : ListView(padding: const EdgeInsets.only(top: 4), children: [
-                      if (rows.isEmpty)
+                      if (rows.isEmpty && hits.isEmpty && !store.searchingContent)
                         Padding(
                           padding: const EdgeInsets.only(top: 48),
                           child: Center(child: Text(q.isEmpty ? '没有会话' : '无结果', textDirection: dDirOf(q.isEmpty ? '没有会话' : '无结果'), style: txt(13.5, color: D.muted))),
@@ -574,6 +615,19 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       // with the pin glyph) and the rest follow by recency, so
                       // the drawer shows more sessions per screen.
                       ...rows.map(tile),
+                      if (hits.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 2),
+                          child: Text('消息内容', style: txt(11.5, color: D.faint, weight: FontWeight.w600)),
+                        ),
+                        ...hits.map(hitTile),
+                      ],
+                      if (store.searchingContent && q.trim().isNotEmpty && rows.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 24),
+                          child: Center(
+                              child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: kPrimary))),
+                        ),
                     ]),
             ),
             if (_selMode)

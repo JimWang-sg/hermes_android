@@ -1245,6 +1245,10 @@ class _ChatViewState extends State<ChatView> {
     _stick = p.pixels >= p.maxScrollExtent - 80;
     final away = p.maxScrollExtent - p.pixels > 320;
     if (away != _showJump) setState(() => _showJump = away);
+    // Reaching the top pulls in the page before the loaded transcript.
+    if (p.pixels <= 24 && widget.store.hasMoreOlder && !widget.store.loadingOlder) {
+      unawaited(widget.store.loadOlder());
+    }
   }
 
   void _jumpToBottom() {
@@ -1377,6 +1381,7 @@ class _ChatViewState extends State<ChatView> {
       _rows = layoutChatRows(store.items);
     }
     final rows = _rows;
+    final olderBar = (store.hasMoreOlder || store.loadingOlder || store.olderNotice != null) ? 1 : 0;
     final extra = store.running ? 1 : 0;
     final (regenItem, regenPrompt) = _regenContext(rows);
     final canRegen = !store.running && regenItem != null && regenPrompt != null && regenPrompt.isNotEmpty;
@@ -1384,10 +1389,11 @@ class _ChatViewState extends State<ChatView> {
       ListView.builder(
         controller: _sc,
         padding: EdgeInsets.fromLTRB(16, 12 + insets.top, 16, 12 + insets.bottom),
-        itemCount: rows.length + extra,
+        itemCount: olderBar + rows.length + extra,
         itemBuilder: (context, i) {
-          if (extra == 1 && i == rows.length) return RunningLine(store: store);
-          final r = rows[i];
+          if (olderBar == 1 && i == 0) return _OlderBar(store: store);
+          if (extra == 1 && i == olderBar + rows.length) return RunningLine(store: store);
+          final r = rows[i - olderBar];
           if (r is TimeRow) return TimeSep(ts: r.ts);
           if (r is StepGroupRow) {
             return EnterAnim(
@@ -1398,7 +1404,7 @@ class _ChatViewState extends State<ChatView> {
           }
           final it = (r as ItemRow).item;
           // Steps sit tight together; conversation turns get room to breathe.
-          final older = i > 0 ? rows[i - 1] : null;
+          final older = (i - olderBar) > 0 ? rows[i - olderBar - 1] : null;
           final step = it.kind == 'tool' || it.kind == 'thinking';
           final prevStep = older is StepGroupRow ||
               (older is ItemRow && (older.item.kind == 'tool' || older.item.kind == 'thinking'));
@@ -2282,3 +2288,35 @@ class _PageBar extends StatelessWidget {
 /// Add or edit one gateway. Saving verifies login + WS ticket first, then hands
 /// the ready [HermesApi] back; deleting returns the string `deleted`.
 
+
+/// Header row above the loaded transcript: the REST page is the latest slice
+/// only, so a session with older history offers 加载更早消息 (and reports a
+/// failed page). Tapping loads the page before; reaching the top does too.
+class _OlderBar extends StatelessWidget {
+  const _OlderBar({required this.store});
+  final HermesStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final notice = store.olderNotice;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(children: [
+        if (notice != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(notice, textAlign: TextAlign.center, textDirection: dDirOf(notice), style: txt(12, color: D.danger)),
+          ),
+        if (store.loadingOlder)
+          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+        else if (store.hasMoreOlder)
+          TextButton(
+            key: const ValueKey('load-older'),
+            onPressed: () => unawaited(store.loadOlder()),
+            style: TextButton.styleFrom(minimumSize: const Size(120, 32), padding: const EdgeInsets.symmetric(horizontal: 12)),
+            child: Text('加载更早消息', style: txt(12.5, color: D.muted)),
+          ),
+      ]),
+    );
+  }
+}

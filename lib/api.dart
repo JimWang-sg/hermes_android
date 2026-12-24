@@ -325,11 +325,24 @@ class HermesApi {
   /// the transcript source the desktop uses too: `session.resume` with the
   /// full history serialises every message of the whole compression lineage
   /// (megabytes on a long session) and blocks the switch for seconds.
-  Future<List<Map<String, dynamic>>> sessionMessages(String storedId, {int limit = 300, String? profile}) async {
+  Future<List<Map<String, dynamic>>> sessionMessages(String storedId, {int limit = 300, String? profile}) async =>
+      (await sessionMessagesPage(storedId, limit: limit, profile: profile)).rows;
+
+  /// One page of the transcript: [rows] chronological, and when [hasMore] the
+  /// [nextCursor] pages further back (`before:` on the next call).
+  Future<({List<Map<String, dynamic>> rows, bool hasMore, String? nextCursor})> sessionMessagesPage(
+      String storedId,
+      {int limit = 300,
+      String? profile,
+      String? before}) async {
     Future<http.Response> get() => http
         .get(
-            Uri.parse('$baseUrl/api/sessions/${Uri.encodeComponent(storedId)}/messages')
-                .replace(queryParameters: {'limit': '$limit', 'order': 'latest', if (profile != null && profile.isNotEmpty) 'profile': profile}),
+            Uri.parse('$baseUrl/api/sessions/${Uri.encodeComponent(storedId)}/messages').replace(queryParameters: {
+              'limit': '$limit',
+              'order': 'latest',
+              if (profile != null && profile.isNotEmpty) 'profile': profile,
+              if (before != null && before.isNotEmpty) 'before_cursor': before,
+            }),
             headers: _headers)
         .timeout(const Duration(seconds: 30));
     var r = await get();
@@ -339,7 +352,36 @@ class HermesApi {
     }
     if (r.statusCode != 200) throw '无法加载对话（代码 ${r.statusCode}）';
     final body = jsonDecode(utf8.decode(r.bodyBytes));
-    return [for (final m in (body['messages'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+    final page = body['pagination'];
+    final more = page is Map && page['has_more'] == true;
+    return (
+      rows: [for (final m in (body['messages'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)],
+      hasMore: more,
+      nextCursor: more ? page['next_cursor'] as String? : null,
+    );
+  }
+
+  /// Session search over message content (`/api/sessions/search`, FTS5) plus
+  /// title and id hits. Each hit carries `session_id`, `title`, `source`,
+  /// `snippet`, `role`, `last_active`/`session_started` and `message_count`.
+  Future<List<Map<String, dynamic>>> searchSessions(String q, {int limit = 30, String? profile}) async {
+    Future<http.Response> get() => http
+        .get(
+            Uri.parse('$baseUrl/api/sessions/search').replace(queryParameters: {
+              'q': q,
+              'limit': '$limit',
+              if (profile != null && profile.isNotEmpty) 'profile': profile,
+            }),
+            headers: _headers)
+        .timeout(const Duration(seconds: 30));
+    var r = await get();
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      await login();
+      r = await get();
+    }
+    if (r.statusCode != 200) throw '搜索失败（代码 ${r.statusCode}）';
+    final body = jsonDecode(utf8.decode(r.bodyBytes));
+    return [for (final m in (body['results'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
   }
 
   Future<String> ticket() async {

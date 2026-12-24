@@ -25,12 +25,20 @@ class _Api extends HermesApi {
   _Api() : super('http://localhost', '', '');
   final profiles = <String?>[];
   @override
-  Future<List<Map<String, dynamic>>> sessionMessages(String storedId, {int limit = 300, String? profile}) async {
+  Future<({List<Map<String, dynamic>> rows, bool hasMore, String? nextCursor})> sessionMessagesPage(
+      String storedId,
+      {int limit = 300,
+      String? profile,
+      String? before}) async {
     profiles.add(profile);
-    return [
-      {'role': 'user', 'content': 'hi bot', 'display_kind': null},
-      {'role': 'assistant', 'content': 'مرحبا يا كارم', 'display_kind': null},
-    ];
+    return (
+      rows: [
+        {'role': 'user', 'content': 'hi bot', 'display_kind': null},
+        {'role': 'assistant', 'content': 'مرحبا يا كارم', 'display_kind': null},
+      ],
+      hasMore: false,
+      nextCursor: null,
+    );
   }
 }
 
