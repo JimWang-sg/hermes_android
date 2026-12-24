@@ -724,6 +724,16 @@ class _MediaCardState extends State<MediaCard> {
     final api = currentApi;
     if (api == null) return null;
     if (bytes != null) return bytes;
+    // Image previews live in the same on-disk cache as inline images: reopening
+    // a session paints the thumbnail straight from disk instead of re-pulling
+    // it from the gateway every time the bubble is rebuilt.
+    if (isImage) {
+      final hit = await ImgCache.instance.get(widget.path);
+      if (hit != null) {
+        if (mounted) setState(() => bytes = hit);
+        return hit;
+      }
+    }
     setState(() {
       busy = true;
       error = null;
@@ -731,6 +741,7 @@ class _MediaCardState extends State<MediaCard> {
     try {
       final b = await api.download(widget.path);
       if (mounted) setState(() => bytes = b);
+      if (isImage) unawaited(ImgCache.instance.put(widget.path, b));
       return b;
     } catch (e) {
       if (mounted) setState(() => error = '$e');
