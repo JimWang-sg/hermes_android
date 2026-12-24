@@ -343,6 +343,15 @@ void main() {
     expect(files, ['/workspace/my image.png', '/workspace/my report.pdf']);
   });
 
+  test('a file named in the text and again in Attached Context yields one card', () {
+    const p = '/home/ubuntu/.hermes/attachments/web-mmexport1.mp4';
+    final (_, files) = splitAttachments(
+      '看看是怎么回事\n\n@file:$p\n\n--- Attached Context ---\n\n'
+      '📎 @file:$p (video/mp4, 9.7 MB) — binary file, not inlined as text.',
+    );
+    expect(files, [p]);
+  });
+
   test(
     'picking an image stages bytes without arming session-wide image queue',
     () async {

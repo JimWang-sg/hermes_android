@@ -2378,7 +2378,14 @@ final _attachToken = RegExp(r'''@(?:image|file):(?:`([^`\n]+)`|"([^"\n]+)"|'([^'
 
 /// `"look\n@image:/p/a.jpg"` -> `("look", ["/p/a.jpg"])`.
 (String, List<String>) splitAttachments(String text) {
-  final files = _attachToken.allMatches(text).map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]!).toList();
+  // The same file can be named twice — once as the @file: marker the user
+  // attached and again inside the server's "--- Attached Context ---" block.
+  // Keep one card per path, in first-seen order.
+  final files = <String>[];
+  for (final m in _attachToken.allMatches(text)) {
+    final p = m[1] ?? m[2] ?? m[3] ?? m[4]!;
+    if (!files.contains(p)) files.add(p);
+  }
   final body = text.replaceAll(_attachToken, '').replaceAll(_imageHint, '').replaceAll(_fileHint, '')
       .replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
   return (body, files);
