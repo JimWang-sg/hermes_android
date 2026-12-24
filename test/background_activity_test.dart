@@ -389,4 +389,37 @@ void main() {
     expect(find.textContaining('代码 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('long list scrolls inside a bounded panel and keeps a visible 收起', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final items = [
+      for (var i = 0; i < 18; i++)
+        BackgroundActivity(id: 'p$i', kind: 'process', title: 'cd /tmp && cmd$i', state: BackgroundState.done),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BackgroundStrip(items: items, onStop: (_) async {}, onDismiss: (_) {}),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    await tester.tap(find.textContaining('后台活动'));
+    await settle(tester);
+
+    // The panel is bounded (40% of the screen) and scrolls internally, so the
+    // header toggle stays on screen and the 收起 button is reachable.
+    expect(find.byKey(const ValueKey('background-collapse')), findsOneWidget);
+    expect(tester.getRect(find.textContaining('后台活动')).top, greaterThanOrEqualTo(0));
+    final scroll = find.byType(SingleChildScrollView);
+    expect(scroll, findsOneWidget);
+    expect(tester.getSize(scroll).height, lessThanOrEqualTo(720 * 0.4 + 0.1));
+
+    await tester.tap(find.byKey(const ValueKey('background-collapse')));
+    await settle(tester);
+    expect(find.text('cd /tmp && cmd0'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

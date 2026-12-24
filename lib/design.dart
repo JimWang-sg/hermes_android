@@ -1903,17 +1903,41 @@ class _BackgroundStripState extends State<BackgroundStrip> {
           open: open,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-            child: Column(children: [
-              for (final item in items)
-                _BackgroundRow(
-                  item: item,
-                  open: detail.contains(item.id),
-                  onToggle: () => setState(
-                    () => detail.contains(item.id) ? detail.remove(item.id) : detail.add(item.id),
-                  ),
-                  onStop: () => widget.onStop(item.id),
-                  onDismiss: () => widget.onDismiss(item.id),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              // A long list scrolls inside a bounded area so the strip's header
+              // (the collapse toggle) never scrolls off the top of the screen.
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4),
+                child: SingleChildScrollView(
+                  child: Column(children: [
+                    for (final item in items)
+                      _BackgroundRow(
+                        item: item,
+                        open: detail.contains(item.id),
+                        onToggle: () => setState(
+                          () => detail.contains(item.id) ? detail.remove(item.id) : detail.add(item.id),
+                        ),
+                        onStop: () => widget.onStop(item.id),
+                        onDismiss: () => widget.onDismiss(item.id),
+                      ),
+                  ]),
                 ),
+              ),
+              // An always-visible way out, however long the list is.
+              Align(
+                alignment: Alignment.center,
+                child: TextButton.icon(
+                  key: const ValueKey('background-collapse'),
+                  onPressed: () => setState(() => open = false),
+                  icon: ic(tb.ChevronUp.new, size: 15, color: D.muted),
+                  label: Text('收起', textDirection: dDirOf('收起'), style: txt(12.5, color: D.muted)),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(88, 34),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
             ]),
           ),
         ),
