@@ -2533,8 +2533,12 @@ List<ChatItem> chatItemsFromRest(List<Map<String, dynamic>> rows) {
     final role = '${m['role'] ?? ''}';
     final kind = m['display_kind'] as String?;
     if (kind == 'hidden' || kind == 'model_switch' || kind == 'auto_continue') continue;
-    if (m['display_content'] != null) continue; // compaction summary
-    final text = _contentText(m['content']);
+    final display = m['display_content'];
+    // A steer row carries the user's own words in display_content (the stored
+    // content is the model-facing OUT-OF-BAND marker). Compaction summaries
+    // also carry display_content and are skipped — their kind is cleared.
+    if (display != null && kind != 'steer') continue; // compaction summary
+    final text = _contentText(kind == 'steer' ? (display ?? m['content']) : m['content']);
     if (role == 'user') {
       if (kind == 'process_complete' || kind == 'async_delegation_complete') {
         final meta = m['display_metadata'];

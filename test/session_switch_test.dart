@@ -303,6 +303,19 @@ void main() {
       expect(items.map((i) => i.text), ['/work fix the leak', 'stop and check logs']);
     });
 
+    test('a server-projected steer (display_content) still shows as the user bubble', () {
+      final items = chatItemsFromRest([
+        {
+          ..._row('user', '[OUT-OF-BAND USER MESSAGE — a direct message]\\nold marker\\n[/OUT-OF-BAND USER MESSAGE]', kind: 'steer'),
+          'display_content': '做成一个网页，在局域网可访问',
+        },
+        {..._row('user', '[CONTEXT COMPACTION] ...'), 'display_content': 'summary'},
+        _row('assistant', '好的'),
+      ]);
+      expect(items.map((i) => '${i.kind}:${i.text}'),
+          ['user:做成一个网页，在局域网可访问', 'assistant:好的']);
+    });
+
     test('background completions become notices; failed turns are notices', () {
       final items = chatItemsFromRest([
         _row('user', '[IMPORTANT: Background process ...', kind: 'process_complete', meta: {'display_text': 'Background Process Finished: npm test'}),
