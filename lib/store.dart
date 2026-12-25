@@ -2272,6 +2272,13 @@ class HermesStore extends ChangeNotifier {
         } else {
           return;
         }
+      case 'user.steer':
+        // A steer/redirect accepted from another surface (desktop/web): echo it
+        // into the transcript now instead of only showing it after a reload.
+        final t = '${payload['text'] ?? ''}'.trim();
+        if (t.isEmpty || _lastUserSays(t)) return;
+        _closeThinking();
+        items.add(ChatItem.user(t));
       case 'error':
         _closeThinking();
         running = false;
@@ -2285,6 +2292,16 @@ class HermesStore extends ChangeNotifier {
         return;
     }
     notifyListeners();
+  }
+
+  /// True when the newest user bubble already says [t] — keeps a steer echoed
+  /// back by the gateway from duplicating the bubble this device just added.
+  bool _lastUserSays(String t) {
+    for (final it in items.reversed) {
+      if (it.kind == 'user') return it.text.trim() == t;
+      if (it.kind == 'assistant') return false;
+    }
+    return false;
   }
 
   void _closeThinking() {
