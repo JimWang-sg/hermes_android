@@ -635,30 +635,44 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             else ...[
             // The footer collapses to one line by default so the session list
             // gets the vertical space; tap to unfold the four entries.
-            InkWell(
-              key: const ValueKey('drawer-footer-toggle'),
-              borderRadius: BorderRadius.circular(D.rSm),
-              onTap: () {
-                H.fire(Hx.light);
-                setState(() => _footerOpen = !_footerOpen);
-              },
-              child: Container(
-                height: 40,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(children: [
-                  ic(tb.Dots.new, size: 18, color: D.muted),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text('更多', textDirection: TextDirection.ltr,
-                        style: txt(13.5, color: D.muted, weight: FontWeight.w500)),
-                  ),
-                  AnimatedRotation(
-                    turns: _footerOpen ? 0.5 : 0,
-                    duration: D.tIn,
-                    curve: D.ease,
-                    child: ic(tb.ChevronDown.new, size: 18, color: D.muted),
-                  ),
-                ]),
+            ValueListenableBuilder<String?>(
+              valueListenable: UpdateCheck.latest,
+              builder: (context, newVer, _) => InkWell(
+                key: const ValueKey('drawer-footer-toggle'),
+                borderRadius: BorderRadius.circular(D.rSm),
+                onTap: () {
+                  H.fire(Hx.light);
+                  setState(() => _footerOpen = !_footerOpen);
+                },
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(children: [
+                    ic(tb.Dots.new, size: 18, color: D.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text('更多', textDirection: TextDirection.ltr,
+                          style: txt(13.5, color: D.muted, weight: FontWeight.w500)),
+                    ),
+                    if (newVer != null) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: D.accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text('新版本', style: txt(11, color: D.accent, weight: FontWeight.w600)),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    AnimatedRotation(
+                      turns: _footerOpen ? 0.5 : 0,
+                      duration: D.tIn,
+                      curve: D.ease,
+                      child: ic(tb.ChevronDown.new, size: 18, color: D.muted),
+                    ),
+                  ]),
+                ),
               ),
             ),
             DReveal(
@@ -666,6 +680,16 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               alignment: Alignment.topCenter,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Container(height: 1, margin: const EdgeInsets.symmetric(vertical: 6), color: D.borderSoft),
+                ValueListenableBuilder<String?>(
+                  valueListenable: UpdateCheck.latest,
+                  builder: (context, v, _) => footerBtn(
+                    tb.ArrowUpCircle.new,
+                    '版本与更新',
+                    () => unawaited(showDDialog(context,
+                        (c) => ReleaseInfoDialog(baseUrl: currentApi?.baseUrl ?? ''))),
+                    value: v == null ? null : '新版本 $v',
+                  ),
+                ),
                 if (widget.onConnections != null)
                   footerBtn(tb.Server2.new, '网关与连接', widget.onConnections!, value: _connName),
                   footerBtn(tb.Settings.new, '设置', () => unawaited(openSettings(context))),
