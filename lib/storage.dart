@@ -109,6 +109,26 @@ Future<Map<String, dynamic>?> loadTranscriptCache(String id) async {
   }
 }
 
+/// Milliseconds since epoch of the last background update check (0 = never).
+Future<int> lastUpdateCheckAt() async {
+  try {
+    final dir = await getApplicationDocumentsDirectory();
+    final f = File('${dir.path}/update_check.txt');
+    if (!await f.exists()) return 0;
+    return int.tryParse((await f.readAsString()).trim()) ?? 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+/// Remembers when the background update check last ran.
+Future<void> saveUpdateCheckAt(int ms) async {
+  try {
+    final dir = await getApplicationDocumentsDirectory();
+    await File('${dir.path}/update_check.txt').writeAsString('$ms');
+  } catch (_) {}
+}
+
 /// "1.2 MB", "340 KB" — for storage rows in Settings.
 String bytesLabel(int n) {
   if (n < 1024) return '$n B';

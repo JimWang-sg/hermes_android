@@ -18,6 +18,7 @@ import 'package:tabler_icons_next/tabler_icons_next.dart' as tb;
 import 'package:video_player/video_player.dart';
 
 import 'about.dart';
+import 'updater.dart';
 import 'api.dart';
 import 'storage.dart';
 import 'chat_links.dart';
@@ -137,6 +138,9 @@ class _HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Once a day, quietly: a newer release only puts a badge on
+    // Settings -> 版本与更新; nothing downloads without the user tapping it.
+    unawaited(UpdateCheck.maybeCheck());
   }
 
   @override

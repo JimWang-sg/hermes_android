@@ -140,10 +140,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 _section('关于'),
                 _card(Column(children: [
-                  _linkRow(tb.InfoCircle.new, '版本与更新', () {
-                    unawaited(showDDialog(context,
-                        (c) => ReleaseInfoDialog(baseUrl: currentApi?.baseUrl ?? '')));
-                  }),
+                  ValueListenableBuilder<String?>(
+                    valueListenable: UpdateCheck.latest,
+                    builder: (context, v, _) => _linkRow(tb.InfoCircle.new, '版本与更新', () {
+                      unawaited(showDDialog(context,
+                          (c) => ReleaseInfoDialog(baseUrl: currentApi?.baseUrl ?? '')));
+                    }, badge: v == null ? null : '新版本 $v'),
+                  ),
                   Divider(height: 1, color: D.hairline),
                   _linkRow(tb.HelpCircle.new, '帮助与反馈', () {
                     unawaited(openExternalUrl('https://github.com/JimWang-sg/hermes_android'));
@@ -199,7 +202,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
 
-  Widget _linkRow(IconCtor icon, String title, VoidCallback onTap) => InkWell(
+  Widget _linkRow(IconCtor icon, String title, VoidCallback onTap, {String? badge}) => InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(18.0),
         child: Padding(
@@ -208,6 +211,17 @@ class _SettingsPageState extends State<SettingsPage> {
             ic(icon, size: 18, color: D.muted),
             const SizedBox(width: 12),
             Expanded(child: Text(title, style: txt(14, weight: FontWeight.w600))),
+            if (badge != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: D.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(badge, style: txt(11, color: D.accent, weight: FontWeight.w600)),
+              ),
+              const SizedBox(width: 6),
+            ],
             ic(tb.ChevronRight.new, size: 16, color: D.faint),
           ]),
         ),
