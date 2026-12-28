@@ -240,7 +240,7 @@ class HermesStore extends ChangeNotifier {
 
   List<SessionRow> sessions = [];
   List<ActiveSession> active = [];
-  Timer? _activeTimer;
+  Timer? _tickTimer;
 
   ActiveSession? activeFor(String storedKey) {
     for (final a in active) {
@@ -377,21 +377,20 @@ class HermesStore extends ChangeNotifier {
       refreshActive();
       refreshBots();
       _reloadIfBlank();
-      var botsTick = 0;
-      _botsTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
-        botsTick++;
-        if (foreground || botsTick % _backgroundEvery == 0) refreshBots();
-      });
-      var activeTick = 0;
-      _activeTimer ??= Timer.periodic(const Duration(seconds: 4), (_) {
-        activeTick++;
-        if (foreground || activeTick % _backgroundEvery == 0) refreshActive();
-      });
-      var bgTick = 0;
-      _bgTimer ??= Timer.periodic(const Duration(seconds: 6), (_) {
-        bgTick++;
-        if (!foreground && bgTick % _backgroundEvery != 0) return;
-        if (sid != null && !opening) unawaited(refreshBackground());
+      // One 4 s tick drives every poll (the three separate timers woke the
+      // radio three times as often): active sessions each tick, bots and the
+      // background list every other tick, and while backgrounded only every
+      // `_backgroundEvery` tick (20 s).
+      var tick = 0;
+      _tickTimer ??= Timer.periodic(const Duration(seconds: 4), (_) {
+        tick++;
+        final bg = !foreground;
+        if (bg && tick % _backgroundEvery != 0) return;
+        unawaited(refreshActive());
+        if (bg || tick.isOdd) {
+          unawaited(refreshBots());
+          if (sid != null && !opening) unawaited(refreshBackground());
+        }
       });
       if (commands.isEmpty) loadCatalog();
     }
@@ -724,7 +723,6 @@ class HermesStore extends ChangeNotifier {
   bool loadingBots = false;
   String? botsError;
   String? openingBot;
-  Timer? _botsTimer;
 
   /// The bot whose Bot Chat is on screen, if any.
   BotInfo? get currentBot {
@@ -1865,7 +1863,6 @@ class HermesStore extends ChangeNotifier {
 
   final _dismissed = <String>{};
   final _linger = <String, Timer>{};
-  Timer? _bgTimer;
   bool _bgBusy = false;
 
   int get runningBackground => background.where((b) => b.running).length;
@@ -2359,10 +2356,8 @@ class HermesStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _activeTimer?.cancel();
-    _botsTimer?.cancel();
+    _tickTimer?.cancel();
     _queueRetry?.cancel();
-    _bgTimer?.cancel();
     _sessTimer?.cancel();
     _contentDebounce?.cancel();
     _deltaFlush?.cancel();
