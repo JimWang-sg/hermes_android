@@ -13,6 +13,7 @@ import 'chat_links.dart';
 import 'design.dart';
 import 'log.dart';
 import 'notify.dart';
+import 'storage.dart';
 
 export 'background.dart';
 
@@ -402,7 +403,7 @@ class HermesStore extends ChangeNotifier {
   /// never does. Once the link is back, re-open such a session so it loads.
   void _reloadIfBlank() {
     final id = storedId;
-    if (id == null || opening || _loading || items.isNotEmpty) return;
+    if (id == null || opening || _loading || (items.isNotEmpty && !offlineView)) return;
     openSession(SessionRow(id, title, '', 0, 0, profile: _sessionProfiles[id]));
   }
 
@@ -690,6 +691,9 @@ class HermesStore extends ChangeNotifier {
   bool hasMoreOlder = false;
   bool loadingOlder = false;
   String? olderNotice;
+  /// The open chat is showing the on-disk cache because the gateway could not
+  /// be reached; a successful re-open clears it.
+  bool offlineView = false;
   /// Message-content search hits (FTS), shown under the drawer's title filter.
   final contentHits = <SessionSearchHit>[];
   bool searchingContent = false;
@@ -885,6 +889,16 @@ class HermesStore extends ChangeNotifier {
       hasMoreOlder = page?.hasMore == true && page?.nextCursor != null;
       _olderCursor = hasMoreOlder ? page?.nextCursor : null;
       loadingOlder = false;
+      offlineView = false;
+      olderNotice = null;
+      if (rows != null && rows.isNotEmpty) {
+        unawaited(saveTranscriptCache(row.id, {
+          'savedAt': DateTime.now().millisecondsSinceEpoch,
+          'hasMore': page?.hasMore == true,
+          'nextCursor': page?.nextCursor,
+          'rows': rows,
+        }));
+      }
       final isRunning = r['running'] == true;
       if (isRunning) appendInflight(next, r['inflight']);
       execGen = (r['execution_generation'] as num?)?.toInt();
@@ -915,11 +929,24 @@ class HermesStore extends ChangeNotifier {
     } catch (e) {
       AppLog.i.write('open_session', e);
       if (gen == _openGen) {
-        _flash('无法打开会话：$e');
+        if (items.isEmpty) {
+          final cached = await loadTranscriptCache(row.id);
+          if (gen != _openGen) return;
+          final raw = cached?['rows'];
+          if (raw is List && raw.isNotEmpty) {
+            items.addAll(chatItemsFromRest([for (final r in raw) Map<String, dynamic>.from(r as Map)]));
+            hasMoreOlder = false;
+            _olderCursor = null;
+            offlineView = true;
+            olderNotice = '离线：显示上次缓存的对话内容';
+            notifyListeners();
+          }
+        }
+        if (!offlineView) _flash('无法打开会话：$e');
         // A transient failure (a login that had just expired, a hiccup) leaves
         // the chat blank; retry a few times while the link is up. A dropped
         // link is covered by _onLink -> _reloadIfBlank.
-        if (items.isEmpty && gw.state == LinkState.connected && _openRetries < 3) {
+        if ((items.isEmpty || offlineView) && gw.state == LinkState.connected && _openRetries < 3) {
           _openRetries++;
           Future<void>.delayed(const Duration(seconds: 2), () {
             if (gen == _openGen && gw.state == LinkState.connected) _reloadIfBlank();
@@ -946,6 +973,10 @@ class HermesStore extends ChangeNotifier {
     pending = null;
     running = false;
     title = '新建会话';
+    hasMoreOlder = false;
+    _olderCursor = null;
+    olderNotice = null;
+    offlineView = false;
     notifyListeners();
     try {
       final r = await gw.call('session.create', {'source': 'gui'});

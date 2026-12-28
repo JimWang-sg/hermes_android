@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -61,6 +62,50 @@ Future<int> sweepReceived({int cap = 300 * 1024 * 1024}) async {
     return await sweepDir(await receivedDir(), cap: cap);
   } catch (_) {
     return 0;
+  }
+}
+
+/// Where the newest transcript page of each session is kept so a chat still
+/// opens when the gateway is unreachable (and opens instantly on a flaky link).
+Future<Directory> transcriptCacheDir() async =>
+    Directory('${(await getApplicationDocumentsDirectory()).path}/transcripts');
+
+String _transcriptCacheName(String id) => '${id.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_')}.json';
+
+/// Writes the newest page for [id] and keeps only the [keep] newest sessions.
+Future<void> saveTranscriptCache(String id, Map<String, dynamic> payload, {int keep = 10}) async {
+  try {
+    final dir = await transcriptCacheDir();
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final f = File('${dir.path}/${_transcriptCacheName(id)}');
+    await f.writeAsString(jsonEncode(payload));
+    final files = <(File, DateTime)>[];
+    await for (final e in dir.list(followLinks: false)) {
+      if (e is! File) continue;
+      try {
+        files.add((e, (await e.stat()).modified));
+      } catch (_) {}
+    }
+    if (files.length <= keep) return;
+    files.sort((a, b) => a.$2.compareTo(b.$2));
+    for (final (f, _) in files.take(files.length - keep)) {
+      try {
+        await f.delete();
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+/// The cached page for [id], or null when absent/unreadable.
+Future<Map<String, dynamic>?> loadTranscriptCache(String id) async {
+  try {
+    final dir = await transcriptCacheDir();
+    final f = File('${dir.path}/${_transcriptCacheName(id)}');
+    if (!await f.exists()) return null;
+    final j = jsonDecode(await f.readAsString());
+    return j is Map ? Map<String, dynamic>.from(j) : null;
+  } catch (_) {
+    return null;
   }
 }
 
