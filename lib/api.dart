@@ -340,6 +340,10 @@ class HermesApi {
             Uri.parse('$baseUrl/api/sessions/${Uri.encodeComponent(storedId)}/messages').replace(queryParameters: {
               'limit': '$limit',
               'order': 'latest',
+              // Include compacted-away history: without it the server only
+              // returns the rows still active after the last compaction, so a
+              // long session appears to start mid-way with no older pages.
+              'include_compacted': 'true',
               if (profile != null && profile.isNotEmpty) 'profile': profile,
               if (before != null && before.isNotEmpty) 'before_cursor': before,
             }),
