@@ -116,7 +116,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: ValueListenableBuilder<bool>(
         valueListenable: themeLight,
-        builder: (context, _, __) => _Probe(key: probeKey),
+        builder: (context, _, _) => _Probe(key: probeKey),
       ),
     ));
     final before = probeKey.currentState;
@@ -129,7 +129,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: ValueListenableBuilder<bool>(
         valueListenable: themeLight,
-        builder: (_, __, ___) => DAmbient(child: const SizedBox()),
+        builder: (_, _, _) => DAmbient(child: const SizedBox()),
       ),
     ));
     CustomPainter ambient() =>

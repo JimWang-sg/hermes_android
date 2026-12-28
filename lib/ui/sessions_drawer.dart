@@ -671,7 +671,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   footerBtn(tb.Settings.new, '设置', () => unawaited(openSettings(context))),
                 ValueListenableBuilder<bool>(
                   valueListenable: themeLight,
-                  builder: (_, light, __) => footerBtn(
+                  builder: (_, light, _) => footerBtn(
                     light ? tb.Sun.new : tb.Moon2.new,
                     '白天模式',
                     () => unawaited(setLightMode(!light)),

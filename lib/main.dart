@@ -140,6 +140,7 @@ class _HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // Once a day, quietly: a newer release only puts a badge on
     // Settings -> 版本与更新; nothing downloads without the user tapping it.
+    unawaited(AppLog.i.load());
     unawaited(UpdateCheck.maybeCheck());
   }
 
@@ -530,7 +531,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // the store, the socket or the conversation the reader is looking at.
     return ValueListenableBuilder<bool>(
       valueListenable: themeLight,
-      builder: (context, _, __) => ListenableBuilder(
+      builder: (context, _, _) => ListenableBuilder(
       listenable: store,
       builder: (context, _) => Scaffold(
         key: scaffoldKey,
@@ -929,7 +930,7 @@ class _ArtifactsPanel extends StatelessWidget {
                     )
                   : ListView.separated(
                       itemCount: artifacts.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 6),
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
                       itemBuilder: (c, i) {
                         final a = artifacts[i];
                         final icon = switch (a.kind) {

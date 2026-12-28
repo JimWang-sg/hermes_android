@@ -442,12 +442,12 @@ class _ComposerState extends State<Composer> {
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onLongPressStart: (_) {
-                  if (this.recording || transcribing) return;
+                  if (recording || transcribing) return;
                   H.fire(Hx.heavy);
                   unawaited(startRec());
                 },
                 onLongPressEnd: (_) {
-                  if (this.recording) unawaited(stopRec());
+                  if (recording) unawaited(stopRec());
                 },
                 child: DIconBtn(
                   icon: recording ? tb.PlayerStop.new : tb.Microphone.new,

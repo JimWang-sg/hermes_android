@@ -26,7 +26,7 @@ class ImgCache {
   /// Tests point this at a scratch directory instead of the app documents dir.
   Directory? dirOverride;
 
-  final _mem = LinkedHashMap<String, Uint8List>();
+  final _mem = <String, Uint8List>{};
   int _memBytes = 0;
   Directory? _dir;
   bool _swept = false;
