@@ -696,6 +696,7 @@ class HermesStore extends ChangeNotifier {
   bool searchingContent = false;
   String _contentQuery = '';
   Timer? _contentDebounce;
+  Timer? _deltaFlush;
   bool _loading = false;
   final _held = <Map<String, dynamic>>[];
   Future<void>? _openFuture;
@@ -2291,6 +2292,18 @@ class HermesStore extends ChangeNotifier {
       default:
         return;
     }
+    // Streaming text arrives as a burst of tiny deltas: repainting on every
+    // one re-parses the growing markdown many times a second. Coalesce
+    // delta-only repaints into ~80 ms batches; any other event repaints now.
+    if (type == 'message.delta') {
+      _deltaFlush ??= Timer(const Duration(milliseconds: 80), () {
+        _deltaFlush = null;
+        if (!_disposed) notifyListeners();
+      });
+      return;
+    }
+    _deltaFlush?.cancel();
+    _deltaFlush = null;
     notifyListeners();
   }
 
@@ -2352,6 +2365,7 @@ class HermesStore extends ChangeNotifier {
     _bgTimer?.cancel();
     _sessTimer?.cancel();
     _contentDebounce?.cancel();
+    _deltaFlush?.cancel();
     for (final t in _linger.values) {
       t.cancel();
     }
