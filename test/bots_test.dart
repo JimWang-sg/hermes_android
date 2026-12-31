@@ -47,12 +47,17 @@ class _Gw extends Gateway {
   final Map<String, Map<String, dynamic>> canonical; // profile -> session.list row
   final calls = <({String method, Map<String, dynamic> params})>[];
   List<Map<String, dynamic>> roster = [];
+  /// When set, profiles.create throws this message.
+  String? failCreate;
   @override
   Future<dynamic> call(String method, [Map<String, dynamic> params = const {}, Duration? timeout]) async {
     calls.add((method: method, params: Map.of(params)));
     switch (method) {
       case 'profiles.list':
         return {'profiles': roster};
+      case 'profiles.create':
+        if (failCreate != null) throw failCreate!;
+        return {'ok': true, 'name': params['name']};
       case 'session.list':
         final row = canonical[params['profile']];
         return {'sessions': row == null ? [] : [row]};
@@ -216,6 +221,52 @@ void main() {
       expect(store.items.map((i) => i.text), ['hi bot', 'مرحبا يا كارم']);
       expect(store.sid, 'rt-tip-b');
       expect(store.openingBot, isNull);
+    });
+
+    test('createBot creates the profile, writes the title, and clears its busy flag', () async {
+      final api = _Api();
+      final gw = _Gw(api);
+      final store = HermesStore(gw);
+      addTearDown(() {
+        store.dispose();
+        gw.close();
+      });
+      final err = await store.createBot(
+          name: 'inbox-triage', title: '收件箱助手', description: 'triage mail', cloneFromDefault: true);
+      expect(err, isNull);
+      final create = gw.calls.firstWhere((c) => c.method == 'profiles.create');
+      expect(create.params['name'], 'inbox-triage');
+      expect(create.params['clone_from'], 'default');
+      expect(create.params['description'], 'triage mail');
+      final conf = gw.calls.firstWhere((c) => c.method == 'profiles.configure');
+      expect(conf.params['ui_meta'], {
+        'hermes-bots': {'title': '收件箱助手'}
+      });
+      expect(store.creatingBot, isNull);
+    });
+
+    test('createBot without a title skips profiles.configure and reports a taken name', () async {
+      final api = _Api();
+      final gw = _Gw(api);
+      gw.failCreate = 'profile already exists';
+      final store = HermesStore(gw);
+      addTearDown(() {
+        store.dispose();
+        gw.close();
+      });
+      final err = await store.createBot(name: 'taken');
+      expect(err, contains('占用了'));
+      expect(gw.calls.where((c) => c.method == 'profiles.configure'), isEmpty);
+      expect(store.creatingBot, isNull);
+    });
+
+    test('botNameProblem rejects bad, reserved and taken slugs', () {
+      expect(botNameProblem('', {}), '请填写标识');
+      expect(botNameProblem('Inbox', {}), isNotNull);
+      expect(botNameProblem('a', {}), isNotNull);
+      expect(botNameProblem('default', {}), contains('保留'));
+      expect(botNameProblem('brand', {'brand'}), contains('同名'));
+      expect(botNameProblem('inbox-triage', {'brand'}), isNull);
     });
   });
 

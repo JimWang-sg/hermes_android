@@ -41,6 +41,7 @@ part 'ui/connections.dart';
 part 'ui/resources.dart';
 part 'chat_search.dart';
 part 'ui/settings.dart';
+part 'ui/new_bot_dialog.dart';
 
 // Hermes Desktop tokens (apps/desktop/src/styles.css), resolved from [D] at
 // build time so they follow the light/dark switch.

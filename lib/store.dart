@@ -727,6 +727,8 @@ class HermesStore extends ChangeNotifier {
   bool loadingBots = false;
   String? botsError;
   String? openingBot;
+  /// Slug of the bot being created (the New Bot dialog disables its button).
+  String? creatingBot;
 
   /// The bot whose Bot Chat is on screen, if any.
   BotInfo? get currentBot {
@@ -798,6 +800,61 @@ class HermesStore extends ChangeNotifier {
       changed = true;
     }
     if (changed) notifyListeners();
+  }
+
+  /// Create a new bot (a profile on the gateway) and optionally set its
+  /// display title. [name] is the slug; [cloneFromDefault] copies the main
+  /// profile's config/skills the way the desktop dialog does by default.
+  /// Returns the error message, or null on success.
+  Future<String?> createBot({
+    required String name,
+    String title = '',
+    String description = '',
+    bool cloneFromDefault = true,
+  }) async {
+    if (creatingBot != null) return null;
+    creatingBot = name;
+    notifyListeners();
+    String? error;
+    try {
+      await gw.call(
+        'profiles.create',
+        {
+          'name': name,
+          'description': description.trim().isEmpty ? null : description.trim(),
+          'clone_from': cloneFromDefault ? 'default' : null,
+          'share_auth': true,
+        },
+        const Duration(seconds: 300),
+      );
+      if (title.trim().isNotEmpty) {
+        try {
+          await gw.call(
+            'profiles.configure',
+            {'name': name, 'ui_meta': {'hermes-bots': {'title': title.trim()}}},
+            const Duration(seconds: 30),
+          );
+        } catch (e) {
+          // The bot exists either way; only its pretty title was lost.
+          AppLog.i.write('createBot.title', e);
+        }
+      }
+      await refreshBots();
+    } catch (e) {
+      AppLog.i.write('createBot', e);
+      error = _botCreateError(e);
+    }
+    creatingBot = null;
+    notifyListeners();
+    return error;
+  }
+
+  static String _botCreateError(Object e) {
+    final text = e.toString();
+    if (text.contains('already exists') || text.contains('FileExists')) return '这个标识已经被占用了，换一个名字试试。';
+    if (text.contains('reserved') || text.contains('保留')) return '这个标识是系统保留的，换一个名字试试。';
+    if (text.contains('invalid') || text.contains('Invalid')) return '标识只能用小写字母、数字和连字符。';
+    return text;
   }
 
   /// Open a bot's canonical Bot Chat (find it by exact title, create it if the

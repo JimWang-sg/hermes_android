@@ -45,6 +45,13 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
 
   /// Refresh with visible feedback: the glyph spins for the duration, then a
   /// short toast confirms the list was reloaded.
+  /// 「新建机器人」：对话框里创建，成功后列表由 store 自己刷新。
+  Future<void> _newBot() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final made = await showNewBotDialog(context, widget.store);
+    if (made == true && mounted) DFeedback.show(context, '已创建机器人');
+  }
+
   Future<void> _doRefresh() async {
     if (_refreshing) return;
     H.fire(Hx.light);
@@ -519,6 +526,17 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                         _selMode = !_selMode;
                         _sel.clear();
                       }),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                ],
+                if (_bots) ...[
+                  Tooltip(
+                    message: '新建机器人',
+                    child: DIconBtn(
+                      icon: tb.Plus.new,
+                      size: 40,
+                      onPressed: _newBot,
                     ),
                   ),
                   const SizedBox(width: 2),
