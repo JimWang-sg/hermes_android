@@ -223,6 +223,23 @@ void main() {
       expect(store.openingBot, isNull);
     });
 
+    test('a submit inside a bot chat carries the bot profile so the gateway routes it', () async {
+      final api = _Api();
+      final gw = _Gw(api, canonical: {
+        'brand': {'id': 'root-b', 'resolved_id': 'tip-b', 'root_title': 'Bot Chat', 'title': 'Bot Chat'}
+      });
+      final store = HermesStore(gw);
+      addTearDown(() {
+        store.dispose();
+        gw.close();
+      });
+      await store.openBot(BotInfo(name: 'brand', title: 'Brand Bot', color: Colors.orange, shape: 'cloud', canonicalId: 'root-b', resolvedId: 'tip-b'));
+      await store.send('你好');
+      final submit = gw.calls.lastWhere((c) => c.method == 'prompt.submit');
+      expect(submit.params['profile'], 'brand');
+      expect(submit.params['session_id'], 'rt-tip-b');
+    });
+
     test('createBot creates the profile, writes the title, and clears its busy flag', () async {
       final api = _Api();
       final gw = _Gw(api);

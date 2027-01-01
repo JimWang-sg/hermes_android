@@ -538,7 +538,7 @@ class HermesStore extends ChangeNotifier {
 
   Future<void> loadCatalog() async {
     try {
-      final r = await gw.call('commands.catalog', {if (sid != null) 'session_id': sid});
+      final r = await gw.call('commands.catalog', _sp(sid, {if (sid != null) 'session_id': sid}));
       final out = <CommandEntry>[];
       for (final cat in (r['categories'] as List)) {
         for (final p in (cat['pairs'] as List)) {
@@ -568,7 +568,7 @@ class HermesStore extends ChangeNotifier {
         r = await gw.api.getJsonAuthed('/api/model/options');
       } catch (_) {
         r = Map<String, dynamic>.from(
-            await gw.call('model.options', {if (sid != null) 'session_id': sid}) as Map);
+            await gw.call('model.options', _sp(sid, {if (sid != null) 'session_id': sid})) as Map);
       }
       currentModel = '${r['model'] ?? ''}';
       currentProvider = '${r['provider'] ?? ''}';
@@ -720,6 +720,14 @@ class HermesStore extends ChangeNotifier {
   // Stored session id -> owning profile, so every way into a bot chat (bot row,
   // active list, notification tap) resumes it in the right profile.
   final _sessionProfiles = <String, String>{};
+
+  /// Session-scoped RPC params. A bot chat lives in another profile, and the
+  /// gateway routes by `profile` (without it a submit is refused with a bare
+  /// permission_denied). Known profiles are passed along, unknown ones are not.
+  Map<String, dynamic> _sp(String? id, Map<String, dynamic> params) {
+    final p = id == null ? null : _sessionProfiles[id];
+    return p == null ? params : {...params, 'profile': p};
+  }
 
   // --- Bots --------------------------------------------------------------------
 
@@ -903,6 +911,8 @@ class HermesStore extends ChangeNotifier {
     _held.clear();
     if (cached != null) {
       sid = cached.sid;
+      final cachedProfile = row.profile ?? _sessionProfiles[row.id];
+      if (cachedProfile != null && sid != null) _sessionProfiles[sid!] = cachedProfile;
       title = row.title.isNotEmpty ? row.title : cached.title;
       items
         ..clear()
@@ -961,6 +971,9 @@ class HermesStore extends ChangeNotifier {
       execGen = (r['execution_generation'] as num?)?.toInt();
       revision = (r['revision'] as num?)?.toInt() ?? ((r['info'] is Map) ? ((r['info'] as Map)['revision'] as num?)?.toInt() : null) ?? revision;
       sid = '${r['session_id']}';
+      // Later calls are addressed by this runtime id, so the profile must be
+      // known under it too (a bot chat is resumed under its stored id).
+      if (profile != null && sid != null) _sessionProfiles[sid!] = profile;
       items
         ..clear()
         ..addAll(next);
@@ -1123,11 +1136,11 @@ class HermesStore extends ChangeNotifier {
       // most never send one (execGen stays null), so it is optional — requiring
       // it made the 指引 button fail on every turn.
       final gen = execGen;
-      Future<Object?> send() => gw.call(steer ? 'session.steer' : 'prompt.submit', {
+      Future<Object?> send() => gw.call(steer ? 'session.steer' : 'prompt.submit', _sp(sessionId, {
             'session_id': sessionId,
             'text': payload,
             if (steer && gen != null) 'execution_generation': gen,
-          });
+          }));
       Object? result;
       try {
         result = await send();
@@ -1191,7 +1204,7 @@ class HermesStore extends ChangeNotifier {
     pullError = null;
     notifyListeners();
     try {
-      final r = await gw.call('session.takeover', {'session_id': offer.sessionId}, const Duration(seconds: 45));
+      final r = await gw.call('session.takeover', _sp(offer.sessionId, {'session_id': offer.sessionId}), const Duration(seconds: 45));
       final surface = r is Map ? '${r['holder_surface'] ?? ''}' : '';
       pendingPull = null;
       pulling = false;
@@ -1231,10 +1244,10 @@ class HermesStore extends ChangeNotifier {
     final arg = body.substring(name.length).trim();
     Map? r;
     try {
-      r = await gw.call('slash.exec', {'session_id': sid, 'command': body}, const Duration(seconds: 120)) as Map?;
+      r = await gw.call('slash.exec', _sp(sid, {'session_id': sid, 'command': body}), const Duration(seconds: 120)) as Map?;
     } catch (_) {
       try {
-        r = await gw.call('command.dispatch', {'session_id': sid, 'name': name, 'arg': arg}) as Map?;
+        r = await gw.call('command.dispatch', _sp(sid, {'session_id': sid, 'name': name, 'arg': arg})) as Map?;
       } catch (e) {
         items.add(ChatItem.notice('无法运行 /$name：$e'));
         notifyListeners();
@@ -1266,7 +1279,7 @@ class HermesStore extends ChangeNotifier {
   Future<void> refreshInfo() async {
     if (sid == null) return;
     try {
-      final r = await gw.call('session.status', {'session_id': sid});
+      final r = await gw.call('session.status', _sp(sid, {'session_id': sid}));
       if (r is Map && r['info'] is Map) _applyInfo((r['info'] as Map).cast<String, dynamic>());
     } catch (e) { AppLog.i.write('store.refreshInfo', e); }
     notifyListeners();
@@ -1367,7 +1380,7 @@ class HermesStore extends ChangeNotifier {
         return false;
       }
       if (snap['execution_generation'] is int) execGen = snap['execution_generation'] as int;
-      var r = await gw.call('session.mutate', body(snap, ''));
+      var r = await gw.call('session.mutate', _sp(target, body(snap, '')));
       if (sid != target) return false;
       if (r is Map && r['status'] == 'confirmation_required' && r['confirm'] is String) {
         final message = '${r['confirm_message'] ?? '更换模型需要确认。'}';
@@ -1383,7 +1396,7 @@ class HermesStore extends ChangeNotifier {
           return false;
         }
         if (snap['execution_generation'] is int) execGen = snap['execution_generation'] as int;
-        r = await gw.call('session.mutate', body(snap, r['confirm'] as String));
+        r = await gw.call('session.mutate', _sp(target, body(snap, r['confirm'] as String)));
         if (sid != target) return false;
         if (r is Map && r['status'] == 'confirmation_required') {
           _flash('服务器未接受确认，模型未变更。');
@@ -1690,7 +1703,7 @@ class HermesStore extends ChangeNotifier {
     final busy = running || runningBackground > 0;
     if (busy) {
       try {
-        await gw.call('session.close', {'session_id': id});
+        await gw.call('session.close', _sp(id, {'session_id': id}));
       } catch (e) {
         if (!'$e'.contains('unknown method')) {
           _flash('无法关闭会话：$e');
@@ -1902,7 +1915,7 @@ class HermesStore extends ChangeNotifier {
   /// session.delete removes the row directly, so retry through it before
   /// telling the user the delete failed.
   Future<void> _deleteViaGateway(String id) async {
-    final r = await gw.call('session.delete', {'session_id': id});
+    final r = await gw.call('session.delete', _sp(id, {'session_id': id}));
     if (r is Map && r['deleted'] != null) return;
     throw '服务器未删除该会话';
   }
@@ -1917,7 +1930,7 @@ class HermesStore extends ChangeNotifier {
 
   Future<void> interrupt() async {
     if (sid == null) return;
-    await gw.call('session.interrupt', {'session_id': sid, if (execGen != null) 'execution_generation': execGen})
+    await gw.call('session.interrupt', _sp(sid, {'session_id': sid, if (execGen != null) 'execution_generation': execGen}))
         .catchError((_) => null);
   }
 
@@ -2044,8 +2057,8 @@ class HermesStore extends ChangeNotifier {
     var changed = false;
     try {
       final results = await Future.wait([
-        gw.call('process.list', {'session_id': id}),
-        gw.call('subagent.list', {'session_id': id}),
+        gw.call('process.list', _sp(id, {'session_id': id})),
+        gw.call('subagent.list', _sp(id, {'session_id': id})),
       ]);
       if (_sid != id) return;
       final before = _bgSig();
