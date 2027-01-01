@@ -63,7 +63,7 @@ echo "==> 4/7 verify signer + version"
 certs=$("$build_tools/apksigner" verify --print-certs "$apk" 2>&1 || true)
 printf '%s\n' "$certs" | sed -n '/SHA-256/p'
 case "$certs" in
-  *129070dc*) ;;
+  *817fc5f9*) ;;
   *) echo "APK is not signed with the distribution key — aborting" >&2; exit 1 ;;
 esac
 badging=$("$build_tools/aapt" dump badging "$apk" 2>/dev/null | sed -n '1p')
