@@ -33,6 +33,27 @@ class Notify with WidgetsBindingObserver {
     enableVibration: true,
   );
 
+  static const _upd = AndroidNotificationDetails(
+    'app_update',
+    '应用更新',
+    channelDescription: '新版本安装包下载完成后提醒你安装',
+    importance: Importance.defaultImportance,
+    priority: Priority.defaultPriority,
+    color: Color(0xFFD97757),
+  );
+
+  /// 自动推送：安装包已下好，点通知直接拉起系统安装器。
+  Future<void> updateReady({required String version, required String path}) async {
+    if (!_ready) return;
+    await _p.show(
+      0x5555,
+      'Hermes 新版本 $version 已下载',
+      '点按此处安装',
+      const NotificationDetails(android: _upd),
+      payload: 'update:$path',
+    );
+  }
+
   Future<void> init() async {
     if (_ready) return;
     WidgetsBinding.instance.addObserver(this);

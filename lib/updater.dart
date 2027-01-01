@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'about.dart';
+import 'log.dart';
+import 'notify.dart';
 import 'storage.dart';
 import 'version.dart';
 
@@ -52,6 +55,72 @@ class UpdateCheck {
     } catch (_) {
       // Offline or rate-limited: try again on a later launch.
     }
+  }
+
+  /// Path of the APK the background download finished for the pending release.
+  /// Null until ready; the notification and 版本与更新 both use it.
+  static final ValueNotifier<String?> readyPath = ValueNotifier<String?>(null);
+
+  static String? _downloading;
+
+  /// 自动推送：把待更新版本的 APK 在后台下好并校验 SHA-256，完成后发一条通知
+  /// （点通知直接拉起安装器）。失败只记日志，用户仍可在「版本与更新」手动更新。
+  static Future<void> autoDownload(Map<String, dynamic> m) async {
+    final name = m['name'] as String? ?? '';
+    final url = m['url'] as String?;
+    final shaUrl = m['shaUrl'] as String?;
+    final code = m['versionCode'] as int? ?? 0;
+    if (name.isEmpty || url == null || shaUrl == null || code <= kAppBuild) return;
+    if (_downloading == name) return;
+    _downloading = name;
+    try {
+      final dir = Directory('${(await getTemporaryDirectory()).path}/apks');
+      await dir.create(recursive: true);
+      final file = File('${dir.path}/$name');
+      final expected = await _sha(shaUrl, name);
+      if (await file.exists()) {
+        final actual = (await sha256.bind(file.openRead()).first).toString();
+        if (actual == expected) {
+          readyPath.value = file.path;
+          return;
+        }
+        await file.delete();
+      }
+      final client = http.Client();
+      try {
+        final res = await client.send(http.Request('GET', Uri.parse(url)));
+        if (res.statusCode != 200) throw '下载失败（HTTP ${res.statusCode}）';
+        final sink = file.openWrite(mode: FileMode.write);
+        await for (final chunk in res.stream) {
+          sink.add(chunk);
+        }
+        await sink.flush();
+        await sink.close();
+      } finally {
+        client.close();
+      }
+      final actual = (await sha256.bind(file.openRead()).first).toString();
+      if (actual != expected) {
+        await file.delete();
+        throw 'SHA-256 不一致';
+      }
+      readyPath.value = file.path;
+      await Notify.i.updateReady(version: '${m['version']}', path: file.path);
+    } catch (e) {
+      AppLog.i.write('updater.download', e);
+    } finally {
+      _downloading = null;
+    }
+  }
+
+  static Future<String> _sha(String shaUrl, String name) async {
+    final r = await http
+        .get(Uri.parse(shaUrl), headers: {'User-Agent': 'hermes-mobile'})
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) throw '校验文件下载失败（HTTP ${r.statusCode}）';
+    final sha = parseSha256Sums(utf8.decode(r.bodyBytes), name);
+    if (sha == null) throw '校验文件里没有 $name';
+    return sha;
   }
 
   /// The newer release found by the last check, unless the user skipped it.

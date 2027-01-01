@@ -165,6 +165,23 @@ class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
     File? file;
     try {
       final expected = await _expectedSha256(shaUrl, name);
+      // 自动推送可能已经把安装包下好并校验过：直接用，不再重复下载。
+      final cachedDir = Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}apks');
+      final cached = File('${cachedDir.path}${Platform.pathSeparator}$name');
+      if (await cached.exists()) {
+        final have = await sha256.bind(cached.openRead()).first;
+        if (have.toString() == expected) {
+          setState(() {
+            busy = false;
+            progress = null;
+            note = '安装包已就绪，正在启动安装…';
+          });
+          await const MethodChannel('app/updater').invokeMethod('installApk', {'path': cached.path});
+          if (mounted) setState(() => note = '安装器已启动，按提示确认安装。');
+          return;
+        }
+        await cached.delete();
+      }
       setState(() => note = '开始下载…');
       final client = http.Client();
       final res = await client.send(http.Request('GET', Uri.parse(m['url'] as String)));

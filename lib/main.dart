@@ -406,6 +406,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final m = await UpdateCheck.pending();
     if (m == null || !mounted) return;
     UpdateCheck.latest.value = m['version'] as String?;
+    // 自动推送：不等用户点，先把安装包在后台下好并校验，好了发通知。
+    unawaited(UpdateCheck.autoDownload(m));
     if (_updatePrompted) return;
     _updatePrompted = true;
     await showDDialog(context, (c) => ReleaseInfoDialog(
@@ -485,6 +487,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _openTapped() async {
     final id = Notify.i.tapped.value;
     if (id == null || id.isEmpty) return;
+    if (id.startsWith('update:')) {
+      Notify.i.tapped.value = null;
+      try {
+        await const MethodChannel('app/updater')
+            .invokeMethod('installApk', {'path': id.substring('update:'.length)});
+      } catch (e) {
+        AppLog.i.write('update.install', e);
+      }
+      return;
+    }
     await gw.ensureHealthy();
     if (!mounted || gw.state != LinkState.connected) return;
     Notify.i.tapped.value = null;
