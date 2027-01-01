@@ -56,8 +56,15 @@ String? parseSha256Sums(String content, String fileName) {
 /// string) decides the offer. Downloads are checked against the release's
 /// SHA256SUMS.txt before the installer is launched.
 class ReleaseInfoDialog extends StatefulWidget {
-  const ReleaseInfoDialog({super.key, required this.baseUrl});
+  const ReleaseInfoDialog({super.key, required this.baseUrl, this.initialManifest, this.onSkip});
   final String baseUrl;
+
+  /// A newer release already found by [UpdateCheck]: the dialog opens straight
+  /// on the offer instead of waiting for a 检查更新 tap (auto-update prompt).
+  final Map<String, dynamic>? initialManifest;
+
+  /// Called when the user taps 忽略此版本 (only offered with [initialManifest]).
+  final Future<void> Function(int versionCode)? onSkip;
   @override
   State<ReleaseInfoDialog> createState() => ReleaseInfoDialogState();
 }
@@ -71,6 +78,17 @@ class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
   Map<String, dynamic>? manifest;
   double? progress;
   bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.initialManifest;
+    if (m != null) {
+      manifest = m;
+      note = '发现新版本 ${m['version']}（构建 ${m['versionCode']}）'
+          '${(m['notes'] as String? ?? '').isNotEmpty ? '：${m['notes']}' : ''}';
+    }
+  }
 
   Future<Map<String, dynamic>> _fetchGitHub() async {
     final r = await http
@@ -214,7 +232,10 @@ class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
           tint: G.panelTint,
           pad: const EdgeInsets.fromLTRB(20, 18, 20, 20),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('关于', textDirection: dDirOf('关于'), style: txt(17, weight: FontWeight.w700, height: 1.35)),
+            Text(manifest != null && widget.initialManifest != null
+                    ? '发现新版本 ${manifest!['version']}'
+                    : '关于',
+                textDirection: dDirOf('关于'), style: txt(17, weight: FontWeight.w700, height: 1.35)),
             const SizedBox(height: 14),
             Row(children: [
               ic(tb.InfoCircle.new, size: 18, color: D.accent),
@@ -249,6 +270,18 @@ class ReleaseInfoDialogState extends State<ReleaseInfoDialog> {
             DBtn(label: '诊断日志', icon: tb.Bookmark.new, onPressed: () async {
               await showDDialog(context, (c) => const _LogDialog());
             }),
+            if (widget.onSkip != null && manifest != null) ...[
+              const SizedBox(height: 8),
+              DBtn(
+                label: '忽略此版本',
+                kind: DBtnKind.outline,
+                onPressed: busy ? null : () async {
+                  await widget.onSkip!(manifest!['versionCode'] as int);
+                  if (mounted) Navigator.of(context).pop(false);
+                },
+              ),
+            ],
+            const SizedBox(height: 8),
             DBtn(label: '关闭', kind: DBtnKind.outline, onPressed: busy ? null : () => Navigator.of(context).pop(false)),
           ]),
         ),

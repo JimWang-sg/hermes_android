@@ -139,10 +139,9 @@ class _HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Once a day, quietly: a newer release only puts a badge on
-    // Settings -> 版本与更新; nothing downloads without the user tapping it.
+    // The update check runs from the home page, which also offers a newer
+    // release in a dialog (see _promptUpdateIfAny).
     unawaited(AppLog.i.load());
-    unawaited(UpdateCheck.maybeCheck());
   }
 
   @override
@@ -395,6 +394,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => scaffoldKey.currentState?.openDrawer());
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_promptUpdateIfAny()));
+  }
+
+  bool _updatePrompted = false;
+
+  /// 自动更新：启动后查一次 GitHub，有新版本直接弹窗（忽略此版本 / 稍后 / 立即更新）。
+  /// 回到前台时也用更短的间隔复查一次（30 分钟），当天发的版本不必等到明天。
+  Future<void> _promptUpdateIfAny({Duration minGap = const Duration(days: 1)}) async {
+    await UpdateCheck.maybeCheck(minGap: minGap);
+    final m = await UpdateCheck.pending();
+    if (m == null || !mounted) return;
+    UpdateCheck.latest.value = m['version'] as String?;
+    if (_updatePrompted) return;
+    _updatePrompted = true;
+    await showDDialog(context, (c) => ReleaseInfoDialog(
+          baseUrl: widget.api.baseUrl,
+          initialManifest: m,
+          onSkip: UpdateCheck.skipVersion,
+        ));
   }
 
   @override
@@ -435,6 +453,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     store.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       unawaited(gw.ensureHealthy());
+      unawaited(_promptUpdateIfAny(minGap: const Duration(minutes: 30)));
     }
   }
 
