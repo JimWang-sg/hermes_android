@@ -722,9 +722,9 @@ class TopBar extends StatelessWidget {
           ),
           const SizedBox(width: 2),
           _BarBtn(
-            icon: tb.Dots.new,
-            tooltip: '更多',
-            onPressed: () => unawaited(showSessionMenu(context, store)),
+            icon: tb.X.new,
+            tooltip: '关闭会话',
+            onPressed: () => unawaited(closeSessionFlow(context, store)),
           ),
         ],
       ]),
@@ -758,7 +758,7 @@ Color linkColor(LinkState st) => switch (st) {
       LinkState.offline => D.danger,
     };
 
-/// Close-session flow shared by the "更多" menu.
+/// Close-session flow (top bar × button).
 Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
   final ok = await showDDialog<bool>(
       context,
@@ -776,64 +776,6 @@ Future<void> closeSessionFlow(BuildContext context, HermesStore store) async {
                 onPressed: () => Navigator.of(c).pop(true)),
           ]));
   if (ok == true) unawaited(store.closeSession());
-}
-
-/// "更多" menu: close only — renaming lives in the drawer's session list.
-Future<void> showSessionMenu(BuildContext context, HermesStore store) async {
-  final pick = await showDSheet<String>(context, (c) => _SessionMenuPanel());
-  if (pick == null || !context.mounted) return;
-  if (pick == 'close') await closeSessionFlow(context, store);
-}
-
-class _SessionMenuPanel extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    Widget row(IconCtor icon, String label, String value, Color tone) => Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(D.rMd),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(D.rMd),
-              onTap: () {
-                H.fire(Hx.select);
-                Navigator.of(context).pop(value);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                child: Row(children: [
-                  ic(icon, size: 18, color: tone),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(label, textDirection: dDirOf(label), style: txt(15, color: tone, weight: FontWeight.w500))),
-                ]),
-              ),
-            ),
-          ),
-        );
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-        child: DGlass(
-          radius: 28,
-          panel: true,
-          tint: G.panelTint,
-          pad: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(color: D.surfaceTop, borderRadius: BorderRadius.circular(D.rPill)),
-              ),
-            ),
-            row(tb.CircleX.new, '关闭此会话', 'close', D.danger),
-          ]),
-        ),
-      ),
-    );
-  }
 }
 
 /// Sheet listing what this session produced: attachments, images in replies,
