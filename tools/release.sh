@@ -48,9 +48,10 @@ fi
 "$flutter_bin" test 2>&1 | tail -1
 
 echo "==> 3/7 build signed ARM64 APK"
-signinfo="$outbox/hermes_signing_info.txt"
+keys="/home/ubuntu/.hermes/keys"
+signinfo="$keys/hermes_signing_info.txt"
 storepass=$(grep -E '^storepass=' "$signinfo" | head -1 | cut -d= -f2-)
-export HERMES_ANDROID_KEYSTORE="${HERMES_ANDROID_KEYSTORE:-$outbox/hermes_release.keystore}"
+export HERMES_ANDROID_KEYSTORE="${HERMES_ANDROID_KEYSTORE:-$keys/hermes_release.keystore}"
 export HERMES_ANDROID_STORE_PASSWORD="$storepass"
 export HERMES_ANDROID_KEY_PASSWORD="$storepass"
 export HERMES_ANDROID_KEY_ALIAS="${HERMES_ANDROID_KEY_ALIAS:-hermes}"
