@@ -1123,11 +1123,33 @@ class HermesStore extends ChangeNotifier {
       // most never send one (execGen stays null), so it is optional — requiring
       // it made the 指引 button fail on every turn.
       final gen = execGen;
-      final result = await gw.call(steer ? 'session.steer' : 'prompt.submit', {
-        'session_id': sessionId,
-        'text': payload,
-        if (steer && gen != null) 'execution_generation': gen,
-      });
+      Future<Object?> send() => gw.call(steer ? 'session.steer' : 'prompt.submit', {
+            'session_id': sessionId,
+            'text': payload,
+            if (steer && gen != null) 'execution_generation': gen,
+          });
+      Object? result;
+      try {
+        result = await send();
+      } catch (e) {
+        // The gateway refuses a submit from a connection that has not resumed
+        // the session (`permission_denied`, data.field == 'subscription').
+        // Resume again and retry once — this is what the refusal asks for.
+        if (e is! RpcError ||
+            e.reason != 'permission_denied' ||
+            (e.data is! Map) ||
+            (e.data as Map)['field'] != 'subscription') {
+          rethrow;
+        }
+        final profile = _sessionProfiles[sessionId];
+        await gw.call('session.resume', {
+          'session_id': sessionId,
+          'source': 'gui',
+          'omit_messages': true,
+          'profile': ?profile,
+        });
+        result = await send();
+      }
       // prompt.submit's admission receipt carries the new turn's generation.
       if (!steer && result is Map && result['execution_generation'] is int) {
         execGen = result['execution_generation'] as int;
